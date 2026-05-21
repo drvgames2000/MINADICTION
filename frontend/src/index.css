@@ -242,6 +242,75 @@ body {
     }
 }
 
+/* ---------------- THEMED SCROLLBARS ---------------- */
+/* Firefox */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(251,191,36,0.5) rgba(0,0,0,0.4);
+}
+/* WebKit (Chrome, Safari, Edge) */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+::-webkit-scrollbar-track {
+    background: rgba(0,0,0,0.5);
+    border-left: 1px solid rgba(251,191,36,0.1);
+}
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #FCD34D, #B45309);
+    border: 1px solid rgba(0,0,0,0.6);
+    box-shadow: inset 0 0 4px rgba(255,255,255,0.3), 0 0 4px rgba(252,211,77,0.4);
+}
+::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #FEF3C7, #D97706);
+    box-shadow: inset 0 0 4px rgba(255,255,255,0.5), 0 0 8px rgba(252,211,77,0.7);
+}
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---------------- THEMED NUMBER INPUT (sell qty) ---------------- */
+input[type="number"].font-mono {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+input[type="number"].font-mono::-webkit-outer-spin-button,
+input[type="number"].font-mono::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+}
+
+/* ---------------- THEMED RANGE SLIDERS ---------------- */
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    background: linear-gradient(90deg, rgba(252,211,77,0.6), rgba(180,83,9,0.4));
+    border: 1px solid rgba(0,0,0,0.5);
+    box-shadow: inset 0 0 4px rgba(0,0,0,0.6);
+    outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    background: radial-gradient(circle at 30% 30%, #FEF3C7, #B45309);
+    border: 1px solid #1F1208;
+    box-shadow: 0 0 6px rgba(252,211,77,0.8);
+    cursor: pointer;
+    transform: rotate(45deg); /* gem-like square */
+}
+input[type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    background: radial-gradient(circle at 30% 30%, #FEF3C7, #B45309);
+    border: 1px solid #1F1208;
+    box-shadow: 0 0 6px rgba(252,211,77,0.8);
+    cursor: pointer;
+    transform: rotate(45deg);
+}
+
 .level-up-anim {
     animation: levelup 2200ms ease;
 }
