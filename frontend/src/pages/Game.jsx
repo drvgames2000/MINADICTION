@@ -327,6 +327,30 @@ export default function Game() {
     });
   };
 
+  const sellAll = useCallback(() => {
+    setState((prev) => {
+      let total = 0;
+      const newInv = { ...prev.inventory };
+      for (const key of MINERAL_ORDER) {
+        const have = newInv[key] || 0;
+        if (have <= 0) continue;
+        total += have * MINERALS[key].sell;
+        newInv[key] = 0;
+      }
+      if (total <= 0) {
+        toast.error("Nothing to sell");
+        return prev;
+      }
+      toast.success(`Sold everything`, { description: `+${fmt(total)} coins` });
+      return {
+        ...prev,
+        coins: prev.coins + total,
+        inventory: newInv,
+        stats: { ...prev.stats, total_coins_earned: prev.stats.total_coins_earned + total },
+      };
+    });
+  }, []);
+
   const buyAutomine = (key) => {
     setState((prev) => {
       if (prev.xp < AUTOMINE_UNLOCK_XP) {
@@ -594,7 +618,7 @@ export default function Game() {
             ))}
           </div>
 
-          {tab === "sell" && <SellPanel state={state} onSell={sellQty} />}
+          {tab === "sell" && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} />}
           {tab === "shop" && <UpgradeShopPanel state={state} onBuy={buyUpgrade} />}
           {tab === "auto" && <AutoMinePanel state={state} onBuy={buyAutomine} />}
           {tab === "hitos" && <HitosPanel state={state} />}
@@ -620,10 +644,19 @@ function Panel({ title, children }) {
   );
 }
 
-function SellPanel({ state, onSell }) {
+function SellPanel({ state, onSell, onSellAll }) {
+  const totalValue = MINERAL_ORDER.reduce((acc, k) => acc + (state.inventory[k] || 0) * MINERALS[k].sell, 0);
   return (
     <Panel title="MARKET">
-      <p className="font-mono text-[10px] text-white/40 mb-3">Choose quantity to sell.</p>
+      <button
+        onClick={onSellAll}
+        disabled={totalValue <= 0}
+        className="w-full mb-3 py-2 border border-amber-300/60 bg-amber-300/20 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/20 disabled:hover:text-white font-display font-bold text-xs tracking-widest"
+        data-testid="sell-all-btn"
+      >
+        SELL ALL · +{fmt(totalValue)}
+      </button>
+      <p className="font-mono text-[10px] text-white/40 mb-2">Or sell individual minerals (MAX by default).</p>
       <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
         {Object.entries(MINERALS).map(([key, m]) => (
           <SellRow key={key} mineralKey={key} mineral={m} count={state.inventory[key] || 0} onSell={onSell} />
@@ -634,8 +667,13 @@ function SellPanel({ state, onSell }) {
 }
 
 function SellRow({ mineralKey, mineral, count, rarity, onSell }) {
-  const [qty, setQty] = useState(1);
-  useEffect(() => { if (qty > count) setQty(count || 0); }, [count, qty]);
+  const [maxMode, setMaxMode] = useState(true);
+  const [qty, setQty] = useState(count);
+  // In MAX mode, qty tracks count live (real-time inventory sync).
+  useEffect(() => {
+    if (maxMode) setQty(count);
+    else if (qty > count) setQty(count || 0);
+  }, [count, maxMode, qty]);
   const validQty = Math.max(0, Math.min(qty, count));
   const earned = validQty * mineral.sell;
   return (
@@ -653,11 +691,18 @@ function SellRow({ mineralKey, mineral, count, rarity, onSell }) {
           min={0}
           max={count}
           value={qty}
-          onChange={(e) => setQty(Math.max(0, parseInt(e.target.value) || 0))}
+          onChange={(e) => { setMaxMode(false); setQty(Math.max(0, parseInt(e.target.value) || 0)); }}
           className="flex-1 min-w-0 px-2 py-1 bg-black/60 border border-white/10 font-mono text-xs text-white focus:outline-none focus:border-amber-300"
           data-testid={`sell-qty-${mineralKey}`}
         />
-        <button onClick={() => setQty(count)} disabled={count === 0} className="px-2 py-1 border border-white/10 hover:border-amber-300 font-mono text-[10px] disabled:opacity-30">
+        <button
+          onClick={() => { setMaxMode(true); setQty(count); }}
+          disabled={count === 0}
+          className={`px-2 py-1 border font-mono text-[10px] disabled:opacity-30 ${
+            maxMode ? "border-amber-300 bg-amber-300/20 text-amber-200" : "border-white/10 hover:border-amber-300"
+          }`}
+          data-testid={`sell-max-${mineralKey}`}
+        >
           MAX
         </button>
         <button
