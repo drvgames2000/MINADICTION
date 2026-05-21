@@ -111,6 +111,10 @@ export default function Game() {
 
   // Mine handler
   const onMine = (idx, evt) => {
+    // Capture DOM coords synchronously before any setState (React nullifies currentTarget after handler)
+    const rect = evt.currentTarget.getBoundingClientRect();
+    const sparkX = rect.left + rect.width / 2;
+    const sparkY = rect.top + rect.height / 2;
     setGrid((g) => {
       const cell = g[idx];
       if (!cell) return g;
@@ -121,8 +125,7 @@ export default function Game() {
 
       // Sound + spark
       playMine(mineralKey);
-      const rect = evt.currentTarget.getBoundingClientRect();
-      setSparks((s) => [...s, makeSpark(rect.left + rect.width / 2, rect.top + rect.height / 2, mineral.color)]);
+      setSparks((s) => [...s, makeSpark(sparkX, sparkY, mineral.color)]);
 
       // Update state
       setState((prev) => {
