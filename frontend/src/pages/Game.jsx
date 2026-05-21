@@ -6,6 +6,7 @@ import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
   SHOP_UPGRADES, SHOP_UPGRADE_KEYS,
+  RELICS, RELIC_KEYS, relicSellMultiplier, computeSellPrice,
   ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, nextMilestoneInfo,
   xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
 } from "../lib/gameConfig";
@@ -14,6 +15,7 @@ import { MineralIcon } from "../components/MineralIcon";
 import { SpawnFlourish } from "../components/SpawnFlourish";
 import { SparkLayer, makeSpark } from "../components/Sparks";
 import { Tip } from "../components/Tip";
+import { RelicArt } from "../components/RelicArt";
 import { toast } from "sonner";
 
 const TOTAL_CELLS = GRID_SIZE * GRID_SIZE;
@@ -38,6 +40,7 @@ function ensureFields(state) {
     mineral_progress: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.mineral_progress || {}) },
     automine: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.automine || {}) },
     upgrades: cleanUpgrades,
+    relics: { super_coal_pickaxe: 0, ...(state.relics || {}) },
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -334,7 +337,7 @@ export default function Game() {
       const have = prev.inventory[key] || 0;
       const sellN = Math.min(qty, have);
       if (sellN <= 0) return prev;
-      const earned = sellN * MINERALS[key].sell;
+      const earned = computeSellPrice(prev, key, sellN);
       toast.success(`Sold ${fmt(sellN)} × ${MINERALS[key].name}`, { description: `+${fmt(earned)} coins` });
       return {
         ...prev,
@@ -352,7 +355,7 @@ export default function Game() {
       for (const key of MINERAL_ORDER) {
         const have = newInv[key] || 0;
         if (have <= 0) continue;
-        total += have * MINERALS[key].sell;
+        total += computeSellPrice(prev, key, have);
         newInv[key] = 0;
       }
       if (total <= 0) {
@@ -368,6 +371,34 @@ export default function Game() {
       };
     });
   }, []);
+
+  const craftRelic = (rid) => {
+    setState((prev) => {
+      const cfg = RELICS[rid];
+      const cur = prev.relics[rid] || 0;
+      if (cur >= cfg.maxLevel) return prev;
+      const toLevel = cur + 1;
+      const cost = cfg.cost(toLevel);
+      // Check affordability
+      for (const [k, amt] of Object.entries(cost)) {
+        if ((prev.inventory[k] || 0) < amt) {
+          toast.error(`Need ${fmt(amt)} ${MINERALS[k].name}`);
+          return prev;
+        }
+      }
+      // Deduct materials
+      const newInv = { ...prev.inventory };
+      for (const [k, amt] of Object.entries(cost)) {
+        newInv[k] = (newInv[k] || 0) - amt;
+      }
+      toast.success(`${cfg.name} → Lv ${toLevel}`);
+      return {
+        ...prev,
+        inventory: newInv,
+        relics: { ...prev.relics, [rid]: toLevel },
+      };
+    });
+  };
 
   const buyAutomine = (key) => {
     setState((prev) => {
@@ -624,12 +655,13 @@ export default function Game() {
 
         {/* RIGHT */}
         <aside className="space-y-3">
-          <div className="grid grid-cols-4 gap-px border border-white/10">
+          <div className="grid grid-cols-3 gap-px border border-white/10">
             {[
               { id: "sell",    label: "Sell" },
               { id: "shop",    label: "Shop" },
               { id: "auto",    label: "Auto" },
               { id: "hitos",   label: "Hitos" },
+              { id: "relics",  label: "Relics" },
               { id: "stats",   label: "Stats" },
               { id: "awards",  label: "Awards" },
               { id: "wikia",   label: "Wikia" },
@@ -652,6 +684,7 @@ export default function Game() {
           {tab === "shop" && <UpgradeShopPanel state={state} onBuy={buyUpgrade} />}
           {tab === "auto" && <AutoMinePanel state={state} onBuy={buyAutomine} />}
           {tab === "hitos" && <HitosPanel state={state} />}
+          {tab === "relics" && <RelicsPanel state={state} onCraft={craftRelic} />}
           {tab === "stats" && <StatsPanel state={state} />}
           {tab === "awards" && <AchievementsPanel state={state} />}
           {tab === "wikia" && <WikiaPanel />}
@@ -675,7 +708,7 @@ function Panel({ title, children }) {
 }
 
 function SellPanel({ state, onSell, onSellAll }) {
-  const totalValue = MINERAL_ORDER.reduce((acc, k) => acc + (state.inventory[k] || 0) * MINERALS[k].sell, 0);
+  const totalValue = MINERAL_ORDER.reduce((acc, k) => acc + computeSellPrice(state, k, state.inventory[k] || 0), 0);
   return (
     <Panel title="MARKET">
       <button
@@ -688,24 +721,37 @@ function SellPanel({ state, onSell, onSellAll }) {
       </button>
       <p className="font-mono text-[10px] text-white/40 mb-2">Or sell individual minerals (MAX by default).</p>
       <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
-        {Object.entries(MINERALS).map(([key, m]) => (
-          <SellRow key={key} mineralKey={key} mineral={m} count={state.inventory[key] || 0} onSell={onSell} />
-        ))}
+        {MINERAL_ORDER.map((key) => {
+          const milestone = unlockedMilestones(state.mineral_progress[key] || 0);
+          return (
+            <SellRow
+              key={key}
+              mineralKey={key}
+              mineral={MINERALS[key]}
+              count={state.inventory[key] || 0}
+              rarity={milestone > 0 ? RARITIES[milestone].id : "common"}
+              priceMult={relicSellMultiplier(state, key)}
+              onSell={onSell}
+            />
+          );
+        })}
       </div>
     </Panel>
   );
 }
 
-function SellRow({ mineralKey, mineral, count, rarity, onSell }) {
+function SellRow({ mineralKey, mineral, count, rarity, priceMult = 1, onSell }) {
   const [maxMode, setMaxMode] = useState(true);
   const [qty, setQty] = useState(count);
-  // In MAX mode, qty tracks count live (real-time inventory sync).
   useEffect(() => {
     if (maxMode) setQty(count);
     else if (qty > count) setQty(count || 0);
   }, [count, maxMode, qty]);
   const validQty = Math.max(0, Math.min(qty, count));
-  const earned = validQty * mineral.sell;
+  // Apply truncation-then-half-up rounding identical to computeSellPrice
+  const rawEarned = mineral.sell * validQty * priceMult;
+  const earned = validQty > 0 ? Math.round(Math.floor(rawEarned * 10 + 1e-9) / 10) : 0;
+  const unitDisplay = priceMult !== 1 ? `${mineral.sell}×${priceMult.toFixed(2).replace(/\.?0+$/, "")}` : mineral.sell;
   return (
     <div className="border border-white/5 p-2 space-y-1.5">
       <div className="flex items-center justify-between">
@@ -713,7 +759,7 @@ function SellRow({ mineralKey, mineral, count, rarity, onSell }) {
           <MineralIcon mineral={mineralKey} size={18} rarity={rarity} />
           <p className="font-mono text-xs uppercase truncate">{mineral.name}</p>
         </div>
-        <p className="font-mono text-[10px] text-white/40">{mineral.sell}/u · {fmt(count)}</p>
+        <p className="font-mono text-[10px] text-white/40">{unitDisplay}/u · {fmt(count)}</p>
       </div>
       <div className="flex gap-1">
         <input
@@ -1016,6 +1062,80 @@ function WikiaPanel() {
             <li>Ultimate (×1M) is the hardest tier: 1 in a million spawns once unlocked at 1 billion mined.</li>
           </ul>
         </div>
+      </div>
+    </Panel>
+  );
+}
+
+
+// ---------------- RELICS (craftable permanent boosters) ----------------
+function RelicsPanel({ state, onCraft }) {
+  return (
+    <Panel title="RELICS">
+      <p className="font-mono text-[10px] text-white/40 mb-3">Forge artefacts from minerals. Permanent passive bonuses.</p>
+      <div className="space-y-3" data-testid="relics-panel">
+        {RELIC_KEYS.map((rid) => {
+          const cfg = RELICS[rid];
+          const lvl = state.relics?.[rid] || 0;
+          const unlocked = lvl > 0;
+          const maxed = lvl >= cfg.maxLevel;
+          const nextLvl = lvl + 1;
+          const cost = maxed ? null : cfg.cost(nextLvl);
+          const canAfford = cost ? Object.entries(cost).every(([k, amt]) => (state.inventory[k] || 0) >= amt) : false;
+          const curMult = Math.pow(cfg.effectPerLevel, lvl);
+          const nextMult = Math.pow(cfg.effectPerLevel, nextLvl);
+          const targetName = MINERALS[cfg.targetMineral].name;
+          return (
+            <div key={rid} className="border border-amber-300/20 bg-black/40 p-3 space-y-2" data-testid={`relic-${rid}`}>
+              <div className="flex gap-3 items-start">
+                <div className="shrink-0 w-20 h-20 flex items-center justify-center border border-amber-300/20 bg-black/50">
+                  <RelicArt relicId={rid} locked={!unlocked} size={72} />
+                </div>
+                <div className="flex-1 min-w-0 space-y-0.5">
+                  <p className="font-display font-black text-amber-200 text-sm tracking-wide">{cfg.name}</p>
+                  <p className="font-mono text-[10px] text-amber-300">{unlocked ? `LV ${lvl}/${cfg.maxLevel}` : "LOCKED"}</p>
+                  <p className="font-mono text-[9.5px] text-white/55 leading-snug">{cfg.desc}</p>
+                  {unlocked && (
+                    <p className="font-mono text-[10px] text-white/70">{targetName} sell ×{curMult.toFixed(2).replace(/\.?0+$/, "")}</p>
+                  )}
+                </div>
+              </div>
+              {!maxed && (
+                <>
+                  <div className="border-t border-amber-300/10 pt-2 space-y-1">
+                    <p className="font-mono text-[9.5px] text-amber-300/70 tracking-widest">
+                      {unlocked ? `→ LV ${nextLvl}` : `→ UNLOCK (LV 1)`} · {targetName} ×{nextMult.toFixed(2).replace(/\.?0+$/, "")}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1">
+                      {Object.entries(cost).map(([k, amt]) => {
+                        const has = state.inventory[k] || 0;
+                        const ok = has >= amt;
+                        return (
+                          <div key={k} className={`flex items-center gap-1.5 px-1.5 py-1 border ${ok ? "border-emerald-400/40" : "border-rose-400/40"}`}>
+                            <MineralIcon mineral={k} size={14} />
+                            <span className={`font-mono text-[10px] ${ok ? "text-emerald-200" : "text-rose-200"}`}>{fmt(amt)}</span>
+                            <span className="font-mono text-[9px] text-white/40 ml-auto">/{fmt(has)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => onCraft(rid)}
+                    disabled={!canAfford}
+                    className="w-full py-1.5 border border-amber-300/60 bg-amber-300/15 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/15 disabled:hover:text-white font-mono text-[10px] tracking-widest"
+                    data-testid={`craft-${rid}`}
+                  >
+                    {unlocked ? `UPGRADE` : `FORGE`}
+                  </button>
+                </>
+              )}
+              {maxed && (
+                <p className="text-center font-display text-xs text-amber-300 tracking-widest">MAXED</p>
+              )}
+            </div>
+          );
+        })}
       </div>
     </Panel>
   );

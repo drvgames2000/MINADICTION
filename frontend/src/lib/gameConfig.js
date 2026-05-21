@@ -197,6 +197,58 @@ export const AUTOMINE_LEVELS = [
 ];
 export const AUTOMINE_MAX_LEVEL = AUTOMINE_LEVELS.length;
 
+// ---------- RELICS ----------
+// Permanent stat boosters crafted from minerals. Once crafted, can be upgraded.
+// At level L, the upgrade cost requires the first L minerals; cost of i-th mineral
+// (0-indexed) is 1000 × 5^(L-1-i).  e.g. L3: {coal:25000, copper:5000, iron:1000}
+export const RELICS = {
+  super_coal_pickaxe: {
+    id: "super_coal_pickaxe",
+    name: "Super Coal Pickaxe",
+    desc: "A coal-laced miner's tool. Boosts coal sell price ×1.5 per level (multiplicative).",
+    maxLevel: 10,
+    targetMineral: "coal",
+    effectPerLevel: 1.5,
+    cost: (toLevel) => {
+      const cost = {};
+      for (let i = 0; i < toLevel; i++) {
+        const key = MINERAL_ORDER[i];
+        cost[key] = 1000 * Math.pow(5, toLevel - 1 - i);
+      }
+      return cost;
+    },
+  },
+};
+export const RELIC_KEYS = Object.keys(RELICS);
+
+// Total sell multiplier for a given mineral, factoring in all active relics
+export function relicSellMultiplier(state, mineralKey) {
+  let mult = 1;
+  for (const rid of RELIC_KEYS) {
+    const r = RELICS[rid];
+    const lvl = state.relics?.[rid] || 0;
+    if (lvl > 0 && r.targetMineral === mineralKey) {
+      mult *= Math.pow(r.effectPerLevel, lvl);
+    }
+  }
+  return mult;
+}
+
+// Apply rounding policy: truncate to 1 decimal place first, then round half-up.
+// Uses a small epsilon to avoid float-point errors.
+export function applySellRounding(rawValue) {
+  const oneDec = Math.floor(rawValue * 10 + 1e-9) / 10;
+  return Math.round(oneDec);
+}
+
+// Returns the final sell price (integer coins) for selling qty units of mineralKey
+export function computeSellPrice(state, mineralKey, qty) {
+  const m = MINERALS[mineralKey];
+  if (!m || qty <= 0) return 0;
+  const mult = relicSellMultiplier(state, mineralKey);
+  return applySellRounding(m.sell * qty * mult);
+}
+
 // ---------- ACHIEVEMENTS ----------
 export const ACHIEVEMENTS = [
   { id: "first_mine",      name: "First Strike",      desc: "Mine your first mineral",      check: (s) => s.stats.total_mined >= 1 },
