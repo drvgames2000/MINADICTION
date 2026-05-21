@@ -58,6 +58,23 @@ export default function Game() {
   const [levelUpFlash, setLevelUpFlash] = useState(null);
   const [tab, setTab] = useState("sell");
   const [infoPanel, setInfoPanel] = useState(null);
+  const infoPanelRef = useRef(null);
+
+  // Click outside info panel to close
+  useEffect(() => {
+    if (!infoPanel) return;
+    const handler = (e) => {
+      if (infoPanelRef.current && !infoPanelRef.current.contains(e.target)) {
+        setInfoPanel(null);
+      }
+    };
+    // Small delay so the click that OPENED the panel doesn't immediately close it
+    const t = setTimeout(() => document.addEventListener("mousedown", handler), 50);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("mousedown", handler);
+    };
+  }, [infoPanel]);
   const [leaderboard, setLeaderboard] = useState([]);
   const [rayStrikes, setRayStrikes] = useState([]); // [{id, cellIdx}]
   const stateRef = useRef(state);
@@ -417,6 +434,7 @@ export default function Game() {
       {/* Bottom-center info panel (triggered by clicking XP bar or inventory mineral) */}
       {infoPanel && (
         <div
+          ref={infoPanelRef}
           className="info-panel z-50"
           style={{ position: "fixed", left: "50%", bottom: "1.5rem", top: "auto", transform: "translateX(-50%)" }}
           data-testid="info-panel"
