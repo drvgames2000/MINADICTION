@@ -153,12 +153,12 @@ export function pickRarity(progress) {
 export const SHOP_UPGRADES = {
   spawn_speed: {
     name: "Spawn Acceleration",
-    desc: "Faster mineral spawning",
+    desc: "Faster mineral spawning (-0.01s per level)",
     icon: "⚡",
     maxLevel: 20,
     cost: (lvl) => 100 * Math.pow(5, lvl),
-    // Interval: L0=1000ms, decreases ~5% per level multiplicatively
-    interval: (lvl) => Math.max(80, Math.round(1000 * Math.pow(0.92, lvl))),
+    // Linear: L0=1000ms, each level subtracts 10ms (0.01s). L20=800ms.
+    interval: (lvl) => Math.max(50, 1000 - 10 * lvl),
   },
   fortune: {
     name: "Rare Fortune",

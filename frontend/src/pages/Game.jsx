@@ -23,6 +23,13 @@ function emptyGrid() { return new Array(TOTAL_CELLS).fill(null); }
 
 function ensureFields(state) {
   const xp = state.xp || 0;
+  const u = state.upgrades || {};
+  // v2 upgrade schema has these specific keys. Older saves with pickaxe/haste/fortune
+  // from the original upgrade system are migrated to a clean reset.
+  const isV2 = "magic_mine" in u || "spawn_speed" in u;
+  const cleanUpgrades = isV2
+    ? { spawn_speed: u.spawn_speed || 0, fortune: u.fortune || 0, magic_mine: u.magic_mine || 0 }
+    : { spawn_speed: 0, fortune: 0, magic_mine: 0 };
   return {
     level: computeLevelFromXp(xp),
     xp,
@@ -30,7 +37,7 @@ function ensureFields(state) {
     inventory: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.inventory || {}) },
     mineral_progress: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.mineral_progress || {}) },
     automine: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.automine || {}) },
-    upgrades: { spawn_speed: 0, fortune: 0, magic_mine: 0, ...(state.upgrades || {}) },
+    upgrades: cleanUpgrades,
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
