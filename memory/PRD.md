@@ -12,33 +12,42 @@ Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para m
 - ✅ 9 rarities, per-mineral milestone system, rarity visuals.
 - ✅ Auto-mining (unlocks at 100K XP), 10 levels per mineral.
 - ✅ Shop upgrades: spawn_speed, fortune, magic_mine.
-- ✅ Custom info panel (bottom-centered, click-to-open, click-outside or × to close).
+- ✅ Custom info panel (bottom-centered, click-to-open).
 - ✅ Market: per-mineral quantity + MAX toggle + Sell All button.
-- ✅ Hitos (milestones), Stats, Awards, Wikia, Leaderboard tabs.
-- ✅ **Relics system** — "Super Coal Pickaxe": multi-mineral cost cascading (L1: 1000 coal; L2: 5000 coal + 1000 copper; L3: 25000/5000/1000; ...), coal sell price ×1.5^level multiplicative, custom rounding (truncate to 0.1, then round half-up).
-- ✅ **(2026-02) Relic PIN**: 📌 PIN button per relic — when pinned, the relic's next-level cost is RESERVED from inventory. Only one relic pinned at a time (other PIN buttons disabled). Reservation deducted from sellable in both individual SELL and SELL ALL. State field: `pinned_relic`.
-- ✅ **(2026-02) Mineral SELL LOCK**: 🔓/🔒 padlock per mineral row in Market. Default open. Locking disables the mineral's SELL/MAX/qty controls AND excludes from SELL ALL. State field: `sell_locks` (Dict[str,bool]).
+- ✅ Hitos, Stats, Awards, Wikia, Leaderboard tabs.
+- ✅ **Relic PIN** — pin one relic to reserve its next-level cost from selling (state.pinned_relic).
+- ✅ **Mineral SELL LOCK** — padlock 🔓/🔒 per mineral in Market, blocks individual sell and Sell All exclusion (state.sell_locks).
+- ✅ **(2026-02) 3 relics shipped:**
+  - **Super Coal Pickaxe** (kind: sell) — coal sell ×1.5 per level. Cost cascade starting at coal (1000 base ×5 each tier back).
+  - **Copper Gear** (kind: sell) — copper sell ×1.5 per level. Same cascade but starting at copper (no coal ever used).
+  - **Helmet of Knowledge** (kind: xp) — XP gain ×(1+0.1·L) at LV L (×1.1 → ×2.0 at LV 10). Cost: at level L uses minerals 0..L+1 with `cost(i) = (L+2-i)×1000` (L1: 3K coal/2K copper/1K iron; L2: +silver; ... L10: all 12 minerals).
+- ✅ **(2026-02) Relic visual redesign**: new SVGs — Pickaxe with horizontal head + vertical wooden handle + coal lump; Copper Gear with 8 teeth + spokes + hex bolt; Helmet with headlamp + light beams + emblem.
+- ✅ **(2026-02) PIN button moved to absolute top-right** — relic names no longer truncated.
+- ✅ **(2026-02) XP relic multiplier applied** in `applyMine` — `xpGain = round(baseXpGain × relicXpMultiplier(state))`.
 
 ## Architecture
-- Backend: FastAPI + MongoDB (motor). JWT bearer. Endpoints: `/api/auth/{register,login,me}`, `/api/game/{state,reset}`, `/api/leaderboard`.
-- Frontend: React 19 + Tailwind. Custom SVGs, procedural Web Audio sparks. State via React hooks.
+- Backend: FastAPI + MongoDB (motor). JWT bearer.
+- Frontend: React 19 + Tailwind. Custom SVGs, procedural Web Audio sparks.
+- Relics config: `/app/frontend/src/lib/gameConfig.js` (RELICS object with `kind: "sell"|"xp"`, `targetMineral` optional, `cost(toLevel)`).
+- Relic art: `/app/frontend/src/components/RelicArt.jsx` (locked = black silhouette, unlocked = full color).
 
 ## Tests Passing
-- pytest backend: 4/4 (pin/lock persistence — `/app/backend/tests/test_pin_lock.py`).
-- Earlier: 8/8 (auth + state CRUD + leaderboard).
-- Frontend e2e (testing_agent_v3_fork iteration_6): 100% — pin toggle, padlock toggle, reservation display "2.50K (-1K)", MAX clamping, disabled rose-bordered locked rows, sell-all exclusion all verified.
+- pytest backend: 4/4 pin/lock persistence.
+- 8/8 auth + state CRUD + leaderboard.
+- Frontend e2e (iteration_6.json): 100% on pin/lock features.
+- Visual confirmation: all 3 relics render correctly unlocked at LV 3/2/1; PIN button non-overlapping.
+- Math verified: helmet cost formula exact; gear cascade skips coal; pickaxe unchanged.
 
 ## P1 Backlog
-- Refactor `Game.jsx` (>1200 lines) — split each panel into its own file.
+- Refactor `Game.jsx` (>1200 lines) into per-panel files.
 - Auto-clear `pinned_relic` when relic reaches max level.
-- Daily login bonus / streaks.
-- Prestige reset for late game.
 - Sound effects per mineral type (Web Audio API).
 
 ## P2 Backlog
-- Sound volume slider.
-- Email password reset.
-- More relics for other minerals.
+- Daily login bonus / streaks.
+- Prestige reset for late game.
+- Sound volume slider, email password reset.
+- More relics (iron, silver, gold tier — each could have a unique passive).
 
 ## Test Credentials
 See `/app/memory/test_credentials.md` — `miner@test.com / miner123`.

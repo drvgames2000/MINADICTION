@@ -6,7 +6,7 @@ import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
   SHOP_UPGRADES, SHOP_UPGRADE_KEYS,
-  RELICS, RELIC_KEYS, relicSellMultiplier, computeSellPrice, reservedFor, sellableAmount,
+  RELICS, RELIC_KEYS, relicSellMultiplier, relicXpMultiplier, computeSellPrice, reservedFor, sellableAmount,
   ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, nextMilestoneInfo,
   xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
 } from "../lib/gameConfig";
@@ -40,7 +40,7 @@ function ensureFields(state) {
     mineral_progress: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.mineral_progress || {}) },
     automine: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.automine || {}) },
     upgrades: cleanUpgrades,
-    relics: { super_coal_pickaxe: 0, ...(state.relics || {}) },
+    relics: { super_coal_pickaxe: 0, copper_gear: 0, knowledge_helmet: 0, ...(state.relics || {}) },
     pinned_relic: state.pinned_relic || null,
     sell_locks: { ...(state.sell_locks || {}) },
     stats: {
@@ -172,7 +172,7 @@ export default function Game() {
     const mineral = MINERALS[mineralKey];
     const rarity = RARITY_MAP[rarityKey];
     const yieldAmt = rarity.mult; // units of resource, also milestone progress
-    const xpGain = mineral.xp * rarity.mult;
+    const baseXpGain = mineral.xp * rarity.mult;
 
     // Update grid (synchronously via functional setState — kept simple, no nested setState)
     setGrid((prevG) => {
@@ -194,6 +194,9 @@ export default function Game() {
 
     setState((prev) => {
       if (!prev) return prev;
+      // Apply XP relic multiplier (e.g. Knowledge Helmet ×1.1 per level)
+      const xpMult = relicXpMultiplier(prev);
+      const xpGain = Math.round(baseXpGain * xpMult);
       const prevProgress = prev.mineral_progress[mineralKey] || 0;
       const prevUnlocked = unlockedMilestones(prevProgress);
       const newProgress = prevProgress + yieldAmt;
@@ -1120,46 +1123,49 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
           const canAfford = cost ? Object.entries(cost).every(([k, amt]) => (state.inventory[k] || 0) >= amt) : false;
           const curMult = Math.pow(cfg.effectPerLevel, lvl);
           const nextMult = Math.pow(cfg.effectPerLevel, nextLvl);
-          const targetName = MINERALS[cfg.targetMineral].name;
+          const xpCurMult = 1 + (cfg.effectPerLevel * lvl);
+          const xpNextMult = 1 + (cfg.effectPerLevel * nextLvl);
+          const targetName = cfg.targetMineral ? MINERALS[cfg.targetMineral].name : null;
           const pinned = state.pinned_relic === rid;
           const otherPinned = state.pinned_relic && !pinned;
           return (
-            <div key={rid} className={`border bg-black/40 p-3 space-y-2 ${pinned ? "border-amber-300/80 ring-1 ring-amber-300/40" : "border-amber-300/20"}`} data-testid={`relic-${rid}`}>
+            <div key={rid} className={`relative border bg-black/40 p-3 space-y-2 ${pinned ? "border-amber-300/80 ring-1 ring-amber-300/40" : "border-amber-300/20"}`} data-testid={`relic-${rid}`}>
+              {!maxed && (
+                <button
+                  onClick={() => onTogglePin(rid)}
+                  disabled={otherPinned}
+                  title={
+                    pinned
+                      ? "Pinned — minerals needed for next level are reserved from selling. Click to unpin."
+                      : otherPinned
+                        ? "Unpin the other relic first"
+                        : "Pin — reserve next-level cost from selling"
+                  }
+                  className={`absolute top-2 right-2 z-10 px-1.5 py-0.5 border font-mono text-[9px] leading-none tracking-widest transition-colors ${
+                    pinned
+                      ? "border-amber-300 bg-amber-300 text-black"
+                      : otherPinned
+                        ? "border-white/10 text-white/20 bg-black/40"
+                        : "border-amber-300/40 text-amber-200 bg-black/60 hover:bg-amber-300 hover:text-black"
+                  }`}
+                  data-testid={`pin-${rid}`}
+                >
+                  {pinned ? "📌 PINNED" : "📌 PIN"}
+                </button>
+              )}
               <div className="flex gap-3 items-start">
                 <div className="shrink-0 w-20 h-20 flex items-center justify-center border border-amber-300/20 bg-black/50">
                   <RelicArt relicId={rid} locked={!unlocked} size={72} />
                 </div>
-                <div className="flex-1 min-w-0 space-y-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-display font-black text-amber-200 text-sm tracking-wide truncate">{cfg.name}</p>
-                    {!maxed && (
-                      <button
-                        onClick={() => onTogglePin(rid)}
-                        disabled={otherPinned}
-                        title={
-                          pinned
-                            ? "Pinned — minerals needed for next level are reserved from selling. Click to unpin."
-                            : otherPinned
-                              ? "Unpin the other relic first"
-                              : "Pin — reserve next-level cost from selling"
-                        }
-                        className={`shrink-0 px-1.5 py-0.5 border font-mono text-[10px] leading-none transition-colors ${
-                          pinned
-                            ? "border-amber-300 bg-amber-300 text-black"
-                            : otherPinned
-                              ? "border-white/10 text-white/20"
-                              : "border-amber-300/40 text-amber-200 hover:bg-amber-300 hover:text-black"
-                        }`}
-                        data-testid={`pin-${rid}`}
-                      >
-                        {pinned ? "📌 PINNED" : "📌 PIN"}
-                      </button>
-                    )}
-                  </div>
+                <div className="flex-1 min-w-0 space-y-0.5 pr-14">
+                  <p className="font-display font-black text-amber-200 text-sm tracking-wide leading-tight">{cfg.name}</p>
                   <p className="font-mono text-[10px] text-amber-300">{unlocked ? `LV ${lvl}/${cfg.maxLevel}` : "LOCKED"}</p>
                   <p className="font-mono text-[9.5px] text-white/55 leading-snug">{cfg.desc}</p>
-                  {unlocked && (
+                  {unlocked && cfg.kind === "sell" && (
                     <p className="font-mono text-[10px] text-white/70">{targetName} sell ×{curMult.toFixed(2).replace(/\.?0+$/, "")}</p>
+                  )}
+                  {unlocked && cfg.kind === "xp" && (
+                    <p className="font-mono text-[10px] text-white/70">XP gain ×{xpCurMult.toFixed(2).replace(/\.?0+$/, "")}</p>
                   )}
                 </div>
               </div>
@@ -1167,7 +1173,10 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                 <>
                   <div className="border-t border-amber-300/10 pt-2 space-y-1">
                     <p className="font-mono text-[9.5px] text-amber-300/70 tracking-widest">
-                      {unlocked ? `→ LV ${nextLvl}` : `→ UNLOCK (LV 1)`} · {targetName} ×{nextMult.toFixed(2).replace(/\.?0+$/, "")}
+                      {unlocked ? `→ LV ${nextLvl}` : `→ UNLOCK (LV 1)`} · {cfg.kind === "xp"
+                        ? `XP ×${xpNextMult.toFixed(2).replace(/\.?0+$/, "")}`
+                        : `${targetName} ×${nextMult.toFixed(2).replace(/\.?0+$/, "")}`
+                      }
                     </p>
                     <div className="grid grid-cols-2 gap-1">
                       {Object.entries(cost).map(([k, amt]) => {

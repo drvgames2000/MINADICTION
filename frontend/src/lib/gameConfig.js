@@ -198,17 +198,17 @@ export const AUTOMINE_LEVELS = [
 export const AUTOMINE_MAX_LEVEL = AUTOMINE_LEVELS.length;
 
 // ---------- RELICS ----------
-// Permanent stat boosters crafted from minerals. Once crafted, can be upgraded.
-// At level L, the upgrade cost requires the first L minerals; cost of i-th mineral
-// (0-indexed) is 1000 × 5^(L-1-i).  e.g. L3: {coal:25000, copper:5000, iron:1000}
+// Permanent stat boosters crafted from minerals. Each relic has its own cost formula.
 export const RELICS = {
   super_coal_pickaxe: {
     id: "super_coal_pickaxe",
     name: "Super Coal Pickaxe",
     desc: "A coal-laced miner's tool. Boosts coal sell price ×1.5 per level (multiplicative).",
     maxLevel: 10,
+    kind: "sell",
     targetMineral: "coal",
     effectPerLevel: 1.5,
+    // L1: {coal:1000}. L2: {coal:5000, copper:1000}. L3: {coal:25000, copper:5000, iron:1000}. Uses minerals starting from index 0 (coal).
     cost: (toLevel) => {
       const cost = {};
       for (let i = 0; i < toLevel; i++) {
@@ -218,17 +218,67 @@ export const RELICS = {
       return cost;
     },
   },
+  copper_gear: {
+    id: "copper_gear",
+    name: "Copper Gear",
+    desc: "An intricate copper cog. Boosts copper sell price ×1.5 per level (multiplicative).",
+    maxLevel: 10,
+    kind: "sell",
+    targetMineral: "copper",
+    effectPerLevel: 1.5,
+    // Same cascade as pickaxe but starts at copper (index 1) — no coal ever used.
+    cost: (toLevel) => {
+      const cost = {};
+      for (let i = 0; i < toLevel; i++) {
+        const key = MINERAL_ORDER[i + 1]; // skip coal
+        cost[key] = 1000 * Math.pow(5, toLevel - 1 - i);
+      }
+      return cost;
+    },
+  },
+  knowledge_helmet: {
+    id: "knowledge_helmet",
+    name: "Helmet of Knowledge",
+    desc: "A radiant miner's helm. Multiplies XP gained from mining (+0.1 per level, ×2 at LV 10).",
+    maxLevel: 10,
+    kind: "xp",
+    effectPerLevel: 0.1, // additive: 1 + 0.1*level
+    // L1: coal=3000, copper=2000, iron=1000 → cost(i) = (L+2-i)*1000 for i in [0, L+1].
+    cost: (toLevel) => {
+      const cost = {};
+      const count = toLevel + 2; // number of minerals used at this level
+      for (let i = 0; i < count; i++) {
+        const key = MINERAL_ORDER[i];
+        if (!key) break;
+        cost[key] = (toLevel + 2 - i) * 1000;
+      }
+      return cost;
+    },
+  },
 };
 export const RELIC_KEYS = Object.keys(RELICS);
 
-// Total sell multiplier for a given mineral, factoring in all active relics
+// Total sell multiplier for a given mineral, factoring in all active sell-kind relics
 export function relicSellMultiplier(state, mineralKey) {
   let mult = 1;
   for (const rid of RELIC_KEYS) {
     const r = RELICS[rid];
     const lvl = state.relics?.[rid] || 0;
-    if (lvl > 0 && r.targetMineral === mineralKey) {
+    if (lvl > 0 && r.kind === "sell" && r.targetMineral === mineralKey) {
       mult *= Math.pow(r.effectPerLevel, lvl);
+    }
+  }
+  return mult;
+}
+
+// Total XP multiplier from active xp-kind relics (additive per level: 1 + 0.1*L → ×2 at L10)
+export function relicXpMultiplier(state) {
+  let mult = 1;
+  for (const rid of RELIC_KEYS) {
+    const r = RELICS[rid];
+    const lvl = state.relics?.[rid] || 0;
+    if (lvl > 0 && r.kind === "xp") {
+      mult *= (1 + r.effectPerLevel * lvl);
     }
   }
   return mult;
