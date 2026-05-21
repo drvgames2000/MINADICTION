@@ -242,6 +242,12 @@ body {
     }
 }
 
+/* ---------------- TIP WRAPPER ---------------- */
+.tip-wrap {
+    position: relative;
+    display: block;
+}
+
 /* ---------------- THEMED TOOLTIPS ---------------- */
 .ttip-panel {
     background: linear-gradient(180deg, rgba(20,12,6,0.98), rgba(10,6,3,0.98));

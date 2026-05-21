@@ -1,53 +1,65 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 
-// Themed game tooltip with `position: fixed` (escapes overflow:auto containers).
-// followCursor: tooltip tracks BOTH cursor X and Y (appears next to the pointer).
-// followCursorY: only tracks cursor Y (X stays anchored to the trigger edge).
+// Themed game tooltip with `position: fixed`. When followCursor=true, the
+// tooltip tracks the mouse position via a document-level mousemove listener
+// (avoids edge cases where React synthetic events miss some movements over
+// nested children).
 export function Tip({ children, content, placement = "top", className = "", followCursor = false, followCursorY = false }) {
   const [show, setShow] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const ref = useRef(null);
 
-  const computePos = useCallback((mouseX, mouseY) => {
+  const computeAnchorPos = useCallback(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el) return { top: 0, left: 0 };
     const r = el.getBoundingClientRect();
-    let top, left;
-    if (followCursor && mouseX != null) {
-      top = mouseY;
-      left = mouseX + 16; // offset to the right of the cursor
-    } else if (placement === "right") {
-      top = followCursorY && mouseY != null ? mouseY : r.top + r.height / 2;
-      left = r.right + 8;
-    } else if (placement === "left") {
-      top = followCursorY && mouseY != null ? mouseY : r.top + r.height / 2;
-      left = r.left - 8;
-    } else if (placement === "bottom") {
-      top = r.bottom + 8;
-      left = r.left + r.width / 2;
-    } else {
-      top = r.top - 8;
-      left = r.left + r.width / 2;
-    }
-    setPos({ top, left });
-  }, [placement, followCursor, followCursorY]);
+    if (placement === "right")  return { top: r.top + r.height / 2, left: r.right + 8 };
+    if (placement === "left")   return { top: r.top + r.height / 2, left: r.left - 8 };
+    if (placement === "bottom") return { top: r.bottom + 8, left: r.left + r.width / 2 };
+    return { top: r.top - 8, left: r.left + r.width / 2 };
+  }, [placement]);
 
-  const onEnter = (e) => { computePos(e.clientX, e.clientY); setShow(true); };
-  const onMove = (e) => { if (followCursor || followCursorY) computePos(e.clientX, e.clientY); };
+  // Document-level mousemove while shown — guarantees the tooltip keeps up
+  // with the cursor even over nested children that might consume React events.
+  useEffect(() => {
+    if (!show) return;
+    if (!followCursor && !followCursorY) return;
+    const handler = (e) => {
+      if (followCursor) {
+        setPos({ top: e.clientY, left: e.clientX + 16 });
+      } else if (followCursorY) {
+        const anchor = computeAnchorPos();
+        setPos({ top: e.clientY, left: anchor.left });
+      }
+    };
+    document.addEventListener("mousemove", handler);
+    return () => document.removeEventListener("mousemove", handler);
+  }, [show, followCursor, followCursorY, computeAnchorPos]);
+
+  const onEnter = (e) => {
+    if (followCursor) {
+      setPos({ top: e.clientY, left: e.clientX + 16 });
+    } else if (followCursorY) {
+      const anchor = computeAnchorPos();
+      setPos({ top: e.clientY, left: anchor.left });
+    } else {
+      setPos(computeAnchorPos());
+    }
+    setShow(true);
+  };
   const onLeave = () => setShow(false);
 
   let transform = "translate(-50%, -100%)";
   if (placement === "bottom") transform = "translate(-50%, 0)";
   else if (placement === "right") transform = "translate(0, -50%)";
   else if (placement === "left") transform = "translate(-100%, -50%)";
-  if (followCursor) transform = "translate(0, -50%)"; // anchor at left-center to cursor
+  if (followCursor) transform = "translate(0, -50%)";
 
   return (
     <div
       ref={ref}
-      className={`relative inline-flex ${className}`}
+      className={`tip-wrap ${className}`}
       onMouseEnter={onEnter}
-      onMouseMove={onMove}
       onMouseLeave={onLeave}
     >
       {children}
