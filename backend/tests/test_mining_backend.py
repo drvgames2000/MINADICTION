@@ -56,9 +56,14 @@ class TestGameState:
         r = session.get(f"{BASE_URL}/api/game/state", headers=auth_headers)
         assert r.status_code == 200
         s = r.json()
-        # Required top-level fields
-        for f in ["level", "xp", "coins", "inventory", "mineral_progress", "automine", "stats", "achievements"]:
+        # Required top-level fields (v6 adds 'upgrades')
+        for f in ["level", "xp", "coins", "inventory", "mineral_progress", "automine", "upgrades", "stats", "achievements"]:
             assert f in s, f"Missing field: {f}"
+        # upgrades default 0 for spawn_speed, fortune, magic_mine
+        assert isinstance(s["upgrades"], dict)
+        for k in ["spawn_speed", "fortune", "magic_mine"]:
+            assert k in s["upgrades"], f"upgrades missing {k}"
+            assert s["upgrades"][k] == 0
         # mineral_progress dict has all 10 keys
         assert isinstance(s["mineral_progress"], dict)
         for k in MINERAL_KEYS:

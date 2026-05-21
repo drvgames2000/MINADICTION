@@ -1,5 +1,5 @@
 // =============================================
-// MINADICTION — game config v3
+// MINADICTION — game config v4
 // =============================================
 
 export const GRID_SIZE = 15;
@@ -10,24 +10,24 @@ export const MINERAL_ORDER = [
   "ruby", "emerald", "diamond", "mythril", "alexandrite", "blackopal",
 ];
 
+// sell = xp * 2
 export const MINERALS = {
-  coal:        { name: "Coal",        color: "#3F3F46", xp: 1,    sell: 1,        minLevel: 1  },
-  copper:      { name: "Copper",      color: "#D97742", xp: 2,    sell: 3,        minLevel: 2  },
-  iron:        { name: "Iron",        color: "#A8A29E", xp: 4,    sell: 8,        minLevel: 3  },
-  silver:      { name: "Silver",      color: "#E5E7EB", xp: 8,    sell: 20,       minLevel: 4  },
-  gold:        { name: "Gold",        color: "#FBBF24", xp: 16,   sell: 50,       minLevel: 5  },
-  platinum:    { name: "Platinum",    color: "#CFFAFE", xp: 32,   sell: 120,      minLevel: 6  },
-  ruby:        { name: "Ruby",        color: "#F43F5E", xp: 64,   sell: 320,      minLevel: 7  },
-  emerald:     { name: "Emerald",     color: "#10B981", xp: 128,  sell: 800,      minLevel: 8  },
-  diamond:     { name: "Diamond",     color: "#22D3EE", xp: 256,  sell: 2000,     minLevel: 9  },
-  mythril:     { name: "Mythril",     color: "#A78BFA", xp: 512,  sell: 5000,     minLevel: 10 },
-  alexandrite: { name: "Alexandrite", color: "#EC4899", xp: 1024, sell: 14000,    minLevel: 11 },
-  blackopal:   { name: "Black Opal",  color: "#1F2937", xp: 2048, sell: 40000,    minLevel: 12 },
+  coal:        { name: "Coal",        color: "#3F3F46", xp: 1,    sell: 2,     minLevel: 1  },
+  copper:      { name: "Copper",      color: "#D97742", xp: 2,    sell: 4,     minLevel: 2  },
+  iron:        { name: "Iron",        color: "#A8A29E", xp: 4,    sell: 8,     minLevel: 3  },
+  silver:      { name: "Silver",      color: "#E5E7EB", xp: 8,    sell: 16,    minLevel: 4  },
+  gold:        { name: "Gold",        color: "#FBBF24", xp: 16,   sell: 32,    minLevel: 5  },
+  platinum:    { name: "Platinum",    color: "#CFFAFE", xp: 32,   sell: 64,    minLevel: 6  },
+  ruby:        { name: "Ruby",        color: "#F43F5E", xp: 64,   sell: 128,   minLevel: 7  },
+  emerald:     { name: "Emerald",     color: "#10B981", xp: 128,  sell: 256,   minLevel: 8  },
+  diamond:     { name: "Diamond",     color: "#22D3EE", xp: 256,  sell: 512,   minLevel: 9  },
+  mythril:     { name: "Mythril",     color: "#A78BFA", xp: 512,  sell: 1024,  minLevel: 10 },
+  alexandrite: { name: "Alexandrite", color: "#EC4899", xp: 1024, sell: 2048,  minLevel: 11 },
+  blackopal:   { name: "Black Opal",  color: "#1F2937", xp: 2048, sell: 4096,  minLevel: 12 },
 };
 
 export const MAX_LEVEL = 100;
 
-// Level thresholds: L1=0, L2=100, then each level is 4× the previous threshold
 export const LEVEL_THRESHOLDS = (() => {
   const t = { 1: 0, 2: 100 };
   for (let i = 3; i <= MAX_LEVEL; i++) t[i] = t[i - 1] * 4;
@@ -39,9 +39,6 @@ export function xpForNext(level) {
   return LEVEL_THRESHOLDS[level + 1];
 }
 
-// Compute the actual level you should be at given an XP amount,
-// using the current LEVEL_THRESHOLDS. This is the source of truth —
-// any saved level field must be reconciled against it on load.
 export function computeLevelFromXp(xp) {
   let lvl = 1;
   for (let i = 2; i <= MAX_LEVEL; i++) {
@@ -50,39 +47,61 @@ export function computeLevelFromXp(xp) {
   return lvl;
 }
 
-// ---------- SPAWN PROBABILITIES ----------
-// L1: coal 100%
-// L2: copper 20%, coal 80%
-// L3+: newly unlocked = half of previously unlocked; remaining subtracted from coal
-export function computeProbs(level) {
+// ---------- SPAWN PROBABILITIES (accepts fortuneMult) ----------
+export function computeProbs(level, fortuneMult = 1) {
   const probs = { coal: 1.0 };
   let lastProb = 1.0;
   const maxIdx = Math.min(level, MINERAL_ORDER.length);
   for (let lvl = 2; lvl <= maxIdx; lvl++) {
-    const key = MINERAL_ORDER[lvl - 1]; // mineral unlocked at this level
+    const key = MINERAL_ORDER[lvl - 1];
     const newProb = lvl === 2 ? 0.20 : lastProb / 2;
     probs[key] = newProb;
-    probs.coal -= newProb;
     lastProb = newProb;
   }
-  if (probs.coal < 0) probs.coal = 0;
+  // Apply fortune multiplier to all non-coal probs
+  let nonCoal = 0;
+  for (const k of MINERAL_ORDER) {
+    if (k === "coal") continue;
+    if (probs[k]) {
+      probs[k] = probs[k] * fortuneMult;
+      nonCoal += probs[k];
+    }
+  }
+  // Cap nonCoal at 0.99 so coal always > 1%
+  if (nonCoal > 0.99) {
+    const scale = 0.99 / nonCoal;
+    for (const k of MINERAL_ORDER) {
+      if (k === "coal" || !probs[k]) continue;
+      probs[k] *= scale;
+    }
+    nonCoal = 0.99;
+  }
+  probs.coal = Math.max(0.01, 1 - nonCoal);
   return probs;
 }
 
-export function pickMineral(level) {
-  const probs = computeProbs(level);
+export function pickMineral(level, fortuneMult = 1, magicMineChance = 0) {
+  const probs = computeProbs(level, fortuneMult);
   const r = Math.random();
   let acc = 0;
+  let picked = "coal";
   for (const k of MINERAL_ORDER) {
     const p = probs[k] || 0;
     if (p <= 0) continue;
     acc += p;
-    if (r < acc) return k;
+    if (r < acc) { picked = k; break; }
   }
-  return "coal";
+  // Magic mine: chance to upgrade to next tier
+  if (magicMineChance > 0 && Math.random() < magicMineChance) {
+    const idx = MINERAL_ORDER.indexOf(picked);
+    if (idx >= 0 && idx < MINERAL_ORDER.length - 1) {
+      picked = MINERAL_ORDER[idx + 1];
+    }
+  }
+  return picked;
 }
 
-// ---------- RARITIES (milestones per mineral) ----------
+// ---------- RARITIES ----------
 export const RARITIES = [
   { id: "common",    name: "Common",     prob: 0,        mult: 1,       threshold: 0,           border: "transparent",   glow: "transparent" },
   { id: "uncommon",  name: "Uncommon",   prob: 0.10,     mult: 2,       threshold: 100,         border: "#86EFAC",       glow: "rgba(134,239,172,0.5)" },
@@ -106,6 +125,18 @@ export function unlockedMilestones(progress) {
   return n;
 }
 
+export function nextMilestoneInfo(progress) {
+  const unlocked = unlockedMilestones(progress);
+  if (unlocked >= RARITIES.length - 1) {
+    return { atMax: true, current: RARITIES[unlocked], next: null, prevThr: RARITIES[unlocked].threshold, nextThr: Infinity, pct: 100 };
+  }
+  const next = RARITIES[unlocked + 1];
+  const prevThr = RARITIES[unlocked].threshold;
+  const nextThr = next.threshold;
+  const pct = Math.max(0, Math.min(100, ((progress - prevThr) / (nextThr - prevThr)) * 100));
+  return { atMax: false, current: RARITIES[unlocked], next, prevThr, nextThr, pct };
+}
+
 export function pickRarity(progress) {
   const unlocked = unlockedMilestones(progress);
   if (unlocked === 0) return "common";
@@ -117,6 +148,37 @@ export function pickRarity(progress) {
   }
   return "common";
 }
+
+// ---------- SHOP UPGRADES (buy with coins) ----------
+export const SHOP_UPGRADES = {
+  spawn_speed: {
+    name: "Spawn Acceleration",
+    desc: "Faster mineral spawning",
+    icon: "⚡",
+    maxLevel: 20,
+    cost: (lvl) => 100 * Math.pow(5, lvl),
+    // Interval: L0=1000ms, decreases ~5% per level multiplicatively
+    interval: (lvl) => Math.max(80, Math.round(1000 * Math.pow(0.92, lvl))),
+  },
+  fortune: {
+    name: "Rare Fortune",
+    desc: "Boosts non-coal spawn rates",
+    icon: "✦",
+    maxLevel: 10,
+    cost: (lvl) => 100 * Math.pow(10, lvl),
+    multiplier: (lvl) => 1 + 0.1 * lvl, // L1=1.1, L10=2.0
+  },
+  magic_mine: {
+    name: "Magic Vein",
+    desc: "Chance to upgrade spawned mineral to the next tier",
+    icon: "✸",
+    maxLevel: 10,
+    cost: (lvl) => 1000 * Math.pow(3, lvl),
+    chance: (lvl) => 0.01 * lvl, // L1=1%, L10=10%
+  },
+};
+
+export const SHOP_UPGRADE_KEYS = Object.keys(SHOP_UPGRADES);
 
 // ---------- AUTO-MINE ----------
 export const AUTOMINE_UNLOCK_XP = 100000;
@@ -168,7 +230,6 @@ export function fmt(n) {
   return n.toExponential(2);
 }
 
-// Probability formatted as a readable percentage
 export function fmtPct(p) {
   if (p == null || p <= 0) return "0%";
   if (p >= 0.01) return (p * 100).toFixed(2).replace(/\.?0+$/, "") + "%";

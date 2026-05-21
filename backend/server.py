@@ -81,6 +81,7 @@ DEFAULT_INVENTORY = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_PROGRESS = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_AUTOMINE = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_RARITY_MINED = {k: 0 for k in RARITY_KEYS}
+DEFAULT_UPGRADES = {"spawn_speed": 0, "fortune": 0, "magic_mine": 0}
 DEFAULT_STATS = {
     "total_mined": 0,
     "total_xp_earned": 0,
@@ -97,6 +98,7 @@ def new_game_state(user_id: str) -> dict:
         "inventory": dict(DEFAULT_INVENTORY),
         "mineral_progress": dict(DEFAULT_PROGRESS),
         "automine": dict(DEFAULT_AUTOMINE),
+        "upgrades": dict(DEFAULT_UPGRADES),
         "stats": {**DEFAULT_STATS, "rarity_mined": dict(DEFAULT_RARITY_MINED)},
         "achievements": [],
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -111,6 +113,7 @@ class GameStateIn(BaseModel):
     achievements: List[str]
     mineral_progress: Dict[str, int] = {}
     automine: Dict[str, int] = {}
+    upgrades: Dict[str, int] = {}
 
 # ----------------- Auth Routes -----------------
 @api_router.post("/auth/register", response_model=AuthResp)

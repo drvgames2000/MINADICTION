@@ -5,12 +5,15 @@ import { api } from "../lib/api";
 import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
-  ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
+  SHOP_UPGRADES, SHOP_UPGRADE_KEYS,
+  ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, nextMilestoneInfo,
+  xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
 } from "../lib/gameConfig";
 import { playMine, playLevelUp } from "../lib/audio";
 import { MineralIcon } from "../components/MineralIcon";
 import { SpawnFlourish } from "../components/SpawnFlourish";
 import { SparkLayer, makeSpark } from "../components/Sparks";
+import { Tip } from "../components/Tip";
 import { toast } from "sonner";
 
 const TOTAL_CELLS = GRID_SIZE * GRID_SIZE;
@@ -27,6 +30,7 @@ function ensureFields(state) {
     inventory: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.inventory || {}) },
     mineral_progress: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.mineral_progress || {}) },
     automine: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.automine || {}) },
+    upgrades: { spawn_speed: 0, fortune: 0, magic_mine: 0, ...(state.upgrades || {}) },
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -96,26 +100,35 @@ export default function Game() {
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
 
-  // Spawn loop — keep running independently of state mutations (use ref for current state)
+  // Spawn loop — keep running independently of state mutations. Interval reads from upgrades each tick.
   useEffect(() => {
     if (!state) return;
-    const id = setInterval(() => {
+    let timeoutId;
+    const scheduleNext = () => {
       const s = stateRef.current;
       if (!s) return;
-      setGrid((g) => {
-        const empties = [];
-        for (let i = 0; i < g.length; i++) if (!g[i]) empties.push(i);
-        if (empties.length === 0) return g;
-        const idx = empties[Math.floor(Math.random() * empties.length)];
-        const mineralKey = pickMineral(s.level);
-        const rarityKey = pickRarity(s.mineral_progress[mineralKey] || 0);
-        const ng = g.slice();
-        ng[idx] = { mineral: mineralKey, rarity: rarityKey, spawnedAt: Date.now() };
-        return ng;
-      });
-    }, SPAWN_INTERVAL);
-    return () => clearInterval(id);
-    // Only depend on whether state has been loaded; do NOT re-run on every state mutation.
+      const interval = SHOP_UPGRADES.spawn_speed.interval(s.upgrades.spawn_speed || 0);
+      timeoutId = setTimeout(() => {
+        const cur = stateRef.current;
+        if (!cur) { scheduleNext(); return; }
+        const fortuneMult = SHOP_UPGRADES.fortune.multiplier(cur.upgrades.fortune || 0);
+        const magicChance = SHOP_UPGRADES.magic_mine.chance(cur.upgrades.magic_mine || 0);
+        setGrid((g) => {
+          const empties = [];
+          for (let i = 0; i < g.length; i++) if (!g[i]) empties.push(i);
+          if (empties.length === 0) return g;
+          const idx = empties[Math.floor(Math.random() * empties.length)];
+          const mineralKey = pickMineral(cur.level, fortuneMult, magicChance);
+          const rarityKey = pickRarity(cur.mineral_progress[mineralKey] || 0);
+          const ng = g.slice();
+          ng[idx] = { mineral: mineralKey, rarity: rarityKey, spawnedAt: Date.now() };
+          return ng;
+        });
+        scheduleNext();
+      }, interval);
+    };
+    scheduleNext();
+    return () => clearTimeout(timeoutId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state !== null]);
 
@@ -326,6 +339,22 @@ export default function Game() {
     });
   };
 
+  const buyUpgrade = (key) => {
+    setState((prev) => {
+      const cfg = SHOP_UPGRADES[key];
+      const lvl = prev.upgrades[key] || 0;
+      if (lvl >= cfg.maxLevel) return prev;
+      const cost = cfg.cost(lvl);
+      if (prev.coins < cost) { toast.error("Not enough coins"); return prev; }
+      toast.success(`${cfg.name} → Lv ${lvl + 1}`);
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        upgrades: { ...prev.upgrades, [key]: lvl + 1 },
+      };
+    });
+  };
+
   if (loading) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">Loading…</div>;
   if (user === false) return <Navigate to="/login" replace />;
   if (!state) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">Synchronizing mine…</div>;
@@ -397,24 +426,44 @@ export default function Game() {
                   <p className="font-display text-2xl font-bold text-amber-100" data-testid="hud-coins">{fmt(state.coins)}</p>
                 </div>
               </div>
-              <div title={`${fmtExact(state.xp)} XP${state.level < MAX_LEVEL ? ` / ${fmtExact(xpReqNext)}` : " (max)"}`} className="cursor-help">
-                <div className="flex justify-between text-[10px] font-mono text-white/50 tracking-widest mb-1">
-                  <span>XP</span>
-                  <span data-testid="hud-xp">
-                    {fmt(state.xp)} {state.level < MAX_LEVEL && `/ ${fmt(xpReqNext)}`}
-                  </span>
+              <Tip
+                placement="right"
+                content={
+                  <>
+                    <strong>Experience</strong>
+                    <div className="ttip-divider" />
+                    <div className="ttip-row"><span>Current</span><span>{fmtExact(state.xp)}</span></div>
+                    {state.level < MAX_LEVEL && (
+                      <div className="ttip-row"><span>Next Lv</span><span>{fmtExact(xpReqNext)}</span></div>
+                    )}
+                    {state.level < MAX_LEVEL && (
+                      <div className="ttip-row"><span>Remaining</span><span>{fmtExact(xpReqNext - state.xp)}</span></div>
+                    )}
+                    <div className="ttip-row"><span>Level</span><span>{state.level} / {MAX_LEVEL}</span></div>
+                  </>
+                }
+                className="w-full"
+              >
+                <div className="w-full cursor-help">
+                  <div className="flex justify-between text-[10px] font-mono text-white/50 tracking-widest mb-1">
+                    <span>XP</span>
+                    <span data-testid="hud-xp">
+                      {fmt(state.xp)} {state.level < MAX_LEVEL && `/ ${fmt(xpReqNext)}`}
+                    </span>
+                  </div>
+                  <div className="h-2 bg-white/10 overflow-hidden">
+                    <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
+                  </div>
                 </div>
-                <div className="h-2 bg-white/10 overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
-                </div>
-              </div>
+              </Tip>
             </div>
           </Panel>
 
           <Panel title="INVENTORY">
             <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1" data-testid="inventory-panel">
               {(() => {
-                const probs = computeProbs(state.level);
+                const sFortune = SHOP_UPGRADES.fortune.multiplier(state.upgrades.fortune || 0);
+                const probs = computeProbs(state.level, sFortune);
                 return MINERAL_ORDER.map((key) => {
                   const m = MINERALS[key];
                   const unlocked = state.level >= m.minLevel;
@@ -422,28 +471,51 @@ export default function Game() {
                   const prog = state.mineral_progress[key] || 0;
                   const milestone = unlockedMilestones(prog);
                   const prob = probs[key] || 0;
-                  const tip = `${m.name}\nXP: ${m.xp}\nGold: ${m.sell}\nProb: ${unlocked ? fmtPct(prob) : "Locked (Lv " + m.minLevel + ")"}`;
                   return (
-                    <div
+                    <Tip
                       key={key}
-                      title={tip}
-                      className={`flex items-center justify-between gap-2 px-2 py-1.5 border ${
-                        unlocked ? "border-white/5 hover:border-amber-300/30" : "border-white/5 opacity-30"
-                      } transition-colors cursor-help`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
-                        <div className="min-w-0">
-                          <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
+                      placement="right"
+                      content={
+                        <>
+                          <strong>{m.name}</strong>
+                          <div className="ttip-divider" />
+                          <div className="ttip-row"><span>XP</span><span>+{m.xp}</span></div>
+                          <div className="ttip-row"><span>Gold</span><span>{m.sell}</span></div>
+                          <div className="ttip-row"><span>Spawn</span><span>{unlocked ? fmtPct(prob) : `Locked (Lv ${m.minLevel})`}</span></div>
                           {milestone > 0 && (
-                            <p className="font-mono text-[9px]" style={{ color: RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border }}>
-                              ★{milestone} {RARITIES[milestone].name}
-                            </p>
+                            <>
+                              <div className="ttip-divider" />
+                              <div className="ttip-row">
+                                <span>Tier</span>
+                                <span style={{ color: RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border }}>
+                                  ★{milestone} {RARITIES[milestone].name}
+                                </span>
+                              </div>
+                            </>
                           )}
+                        </>
+                      }
+                      className="block w-full"
+                    >
+                      <div
+                        className={`flex items-center justify-between gap-2 px-2 py-1.5 border w-full ${
+                          unlocked ? "border-white/5 hover:border-amber-300/30" : "border-white/5 opacity-30"
+                        } transition-colors cursor-help`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
+                          <div className="min-w-0">
+                            <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
+                            {milestone > 0 && (
+                              <p className="font-mono text-[9px]" style={{ color: RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border }}>
+                                ★{milestone} {RARITIES[milestone].name}
+                              </p>
+                            )}
+                          </div>
                         </div>
+                        <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
                       </div>
-                      <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
-                    </div>
+                    </Tip>
                   );
                 });
               })()}
@@ -491,12 +563,15 @@ export default function Game() {
 
         {/* RIGHT */}
         <aside className="space-y-3">
-          <div className="grid grid-cols-5 gap-px border border-white/10">
+          <div className="grid grid-cols-4 gap-px border border-white/10">
             {[
-              { id: "shop", label: "Shop" },
-              { id: "auto", label: "Auto" },
-              { id: "stats", label: "Stats" },
-              { id: "awards", label: "Awards" },
+              { id: "sell",    label: "Sell" },
+              { id: "shop",    label: "Shop" },
+              { id: "auto",    label: "Auto" },
+              { id: "hitos",   label: "Hitos" },
+              { id: "stats",   label: "Stats" },
+              { id: "awards",  label: "Awards" },
+              { id: "wikia",   label: "Wikia" },
               { id: "leaders", label: "Top" },
             ].map((t) => (
               <button
@@ -512,10 +587,13 @@ export default function Game() {
             ))}
           </div>
 
-          {tab === "shop" && <ShopPanel state={state} onSell={sellQty} />}
+          {tab === "sell" && <SellPanel state={state} onSell={sellQty} />}
+          {tab === "shop" && <UpgradeShopPanel state={state} onBuy={buyUpgrade} />}
           {tab === "auto" && <AutoMinePanel state={state} onBuy={buyAutomine} />}
+          {tab === "hitos" && <HitosPanel state={state} />}
           {tab === "stats" && <StatsPanel state={state} />}
           {tab === "awards" && <AchievementsPanel state={state} />}
+          {tab === "wikia" && <WikiaPanel />}
           {tab === "leaders" && <LeaderboardPanel rows={leaderboard} me={user} />}
         </aside>
       </div>
@@ -535,7 +613,7 @@ function Panel({ title, children }) {
   );
 }
 
-function ShopPanel({ state, onSell }) {
+function SellPanel({ state, onSell }) {
   return (
     <Panel title="MARKET">
       <p className="font-mono text-[10px] text-white/40 mb-3">Choose quantity to sell.</p>
@@ -714,6 +792,148 @@ function LeaderboardPanel({ rows, me }) {
             </div>
           </div>
         ))}
+      </div>
+    </Panel>
+  );
+}
+
+
+// ---------------- UPGRADE SHOP (buy with coins) ----------------
+function UpgradeShopPanel({ state, onBuy }) {
+  return (
+    <Panel title="SHOP">
+      <p className="font-mono text-[10px] text-white/40 mb-2">Permanent enhancements. Paid in coins.</p>
+      <div className="space-y-2" data-testid="upgrade-shop-panel">
+        {SHOP_UPGRADE_KEYS.map((key) => {
+          const cfg = SHOP_UPGRADES[key];
+          const lvl = state.upgrades[key] || 0;
+          const maxed = lvl >= cfg.maxLevel;
+          const cost = maxed ? 0 : cfg.cost(lvl);
+          // Build current/next effect summary based on upgrade key
+          let curEff = "—", nxtEff = "—";
+          if (key === "spawn_speed") {
+            curEff = `${cfg.interval(lvl)}ms`;
+            nxtEff = maxed ? "—" : `${cfg.interval(lvl + 1)}ms`;
+          } else if (key === "fortune") {
+            curEff = `×${cfg.multiplier(lvl).toFixed(1)}`;
+            nxtEff = maxed ? "—" : `×${cfg.multiplier(lvl + 1).toFixed(1)}`;
+          } else if (key === "magic_mine") {
+            curEff = `${(cfg.chance(lvl) * 100).toFixed(0)}%`;
+            nxtEff = maxed ? "—" : `${(cfg.chance(lvl + 1) * 100).toFixed(0)}%`;
+          }
+          return (
+            <div key={key} className="border border-amber-300/15 bg-black/30 p-2 space-y-1.5">
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-2">
+                  <span className="text-amber-300 font-display text-base">{cfg.icon}</span>
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-amber-100">{cfg.name}</p>
+                </div>
+                <p className="font-mono text-[10px] text-amber-300">LV {lvl}/{cfg.maxLevel}</p>
+              </div>
+              <p className="font-mono text-[10px] text-white/50">{cfg.desc}</p>
+              <div className="flex justify-between font-mono text-[10px]">
+                <span className="text-white/40">Now: <span className="text-amber-100">{curEff}</span></span>
+                <span className="text-white/40">Next: <span className="text-amber-300">{nxtEff}</span></span>
+              </div>
+              <button
+                onClick={() => onBuy(key)}
+                disabled={maxed || state.coins < cost}
+                className="w-full py-1.5 border border-amber-300/50 bg-amber-300/10 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/10 disabled:hover:text-white font-mono text-[10px] tracking-widest"
+                data-testid={`upgrade-${key}-btn`}
+              >
+                {maxed ? "MAXED" : `BUY • ${fmt(cost)}`}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+// ---------------- HITOS (milestone progress per mineral) ----------------
+function HitosPanel({ state }) {
+  return (
+    <Panel title="HITOS">
+      <p className="font-mono text-[10px] text-white/40 mb-2">Milestone progress per mineral.</p>
+      <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1" data-testid="hitos-panel">
+        {MINERAL_ORDER.map((key) => {
+          const m = MINERALS[key];
+          const prog = state.mineral_progress[key] || 0;
+          const info = nextMilestoneInfo(prog);
+          const cur = info.current;
+          const nxt = info.next;
+          const curColor = cur.border === "rainbow" ? "#FBBF24" : (cur.border === "transparent" ? "#9CA3AF" : cur.border);
+          const nxtColor = nxt ? (nxt.border === "rainbow" ? "#FBBF24" : nxt.border) : "#9CA3AF";
+          return (
+            <div key={key} className="border border-white/10 p-2 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 min-w-0">
+                  <MineralIcon mineral={key} size={20} rarity={cur.id} />
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-amber-100">{m.name}</p>
+                </div>
+                <p className="font-mono text-[10px]" style={{ color: curColor }}>{cur.name}</p>
+              </div>
+              <div className="h-1.5 bg-white/10 overflow-hidden">
+                <div
+                  className="h-full transition-all"
+                  style={{ width: `${info.pct}%`, background: `linear-gradient(90deg, ${curColor}, ${nxtColor})` }}
+                />
+              </div>
+              <div className="flex justify-between font-mono text-[9.5px] text-white/50">
+                <span>{fmtExact(prog)}</span>
+                {nxt ? (
+                  <span>Next: <span style={{ color: nxtColor }}>{nxt.name}</span> @ {fmtExact(info.nextThr)}</span>
+                ) : (
+                  <span className="text-amber-300">MAX TIER</span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+// ---------------- WIKIA (lore: rarities + how to unlock) ----------------
+function WikiaPanel() {
+  return (
+    <Panel title="WIKIA">
+      <div className="space-y-3 max-h-[560px] overflow-y-auto pr-1" data-testid="wikia-panel">
+        <div>
+          <p className="font-display text-amber-300 text-xs tracking-widest mb-1">// RARITY TIERS</p>
+          <p className="font-mono text-[10px] text-white/60 mb-2">
+            Each mineral has its own milestone track. Mining N units of a mineral unlocks the next rarity tier for that mineral.
+          </p>
+        </div>
+        {RARITIES.map((r, i) => {
+          if (i === 0) return null;
+          const c = r.border === "rainbow" ? "#FBBF24" : r.border;
+          return (
+            <div key={r.id} className="border p-2 space-y-1" style={{ borderColor: `${c}55`, background: `${c}08` }}>
+              <div className="flex justify-between items-center">
+                <p className="font-display text-sm font-black" style={{ color: c }}>{r.name}</p>
+                <span className="font-mono text-[10px] text-amber-100">×{fmt(r.mult)}</span>
+              </div>
+              <div className="ttip-divider" />
+              <div className="font-mono text-[10px] space-y-0.5">
+                <div className="flex justify-between"><span className="text-white/50">Unlock at</span><span className="text-amber-100">{fmtExact(r.threshold)} mined</span></div>
+                <div className="flex justify-between"><span className="text-white/50">Spawn chance</span><span className="text-amber-100">{fmtPct(r.prob)}</span></div>
+                <div className="flex justify-between"><span className="text-white/50">Yield mult</span><span className="text-amber-100">×{fmt(r.mult)}</span></div>
+              </div>
+            </div>
+          );
+        })}
+        <div className="ttip-divider" />
+        <div>
+          <p className="font-display text-amber-300 text-xs tracking-widest mb-1">// HOW IT WORKS</p>
+          <ul className="font-mono text-[10px] text-white/60 list-disc pl-4 space-y-1">
+            <li>Higher-rarity minerals yield more units, more milestone progress, AND more player XP — all multiplied by the rarity tier.</li>
+            <li>Rarities are unlocked per-mineral, independently. Mining 100 coal unlocks Uncommon coal, but not Uncommon copper.</li>
+            <li>Ultimate (×1M) is the hardest tier: 1 in a million spawns once unlocked at 1 billion mined.</li>
+          </ul>
+        </div>
       </div>
     </Panel>
   );

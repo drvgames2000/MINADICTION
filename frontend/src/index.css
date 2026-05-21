@@ -242,6 +242,47 @@ body {
     }
 }
 
+/* ---------------- THEMED TOOLTIPS ---------------- */
+.ttip-panel {
+    background: linear-gradient(180deg, rgba(20,12,6,0.98), rgba(10,6,3,0.98));
+    border: 1px solid rgba(252,211,77,0.5);
+    box-shadow: 0 0 12px rgba(252,211,77,0.35), inset 0 0 6px rgba(252,211,77,0.08);
+    padding: 8px 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #FEF3C7;
+    white-space: pre-line;
+    min-width: 140px;
+    max-width: 260px;
+    position: relative;
+}
+.ttip-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-top: 1px solid rgba(252,211,77,0.18);
+    pointer-events: none;
+}
+.ttip-panel strong, .ttip-panel b {
+    color: #FCD34D;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-weight: 700;
+}
+.ttip-panel .ttip-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+.ttip-panel .ttip-row span:first-child { color: rgba(254,243,199,0.55); }
+.ttip-panel .ttip-row span:last-child  { color: #FEF3C7; font-weight: 700; }
+.ttip-panel .ttip-divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(252,211,77,0.4), transparent);
+    margin: 6px 0;
+}
+
 /* ---------------- THEMED SCROLLBARS ---------------- */
 /* Firefox */
 * {
