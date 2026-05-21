@@ -1,0 +1,62 @@
+{
+  "summary": "Full backend+frontend testing of iteration 5 (MINADICTION rebrand, 12-mineral schema, new XP/level/probability tables, unique SVG shapes, scattered-minerals cover, XP & inventory tooltips). Backend 8/8 PASS after updating MINERAL_KEYS to remove 'voidstone' and add platinum/alexandrite/blackopal. Frontend 12/13 PASS — one regression found: milestone border-follows-shape does NOT render in the Inventory icons because MineralIcon is called without the `rarity` prop in Game.jsx (the second stroked outline element is never produced).",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Game.jsx → Inventory row → MineralIcon",
+        "issue": "Milestone rarity border (shape-following outline) never renders. With mineral_progress.coal=100 seeded (uncommon unlocked, text '★1 Uncommon' shown under name), the coal SVG contains only 2 polygons (lump fill + highlight), but ZERO polygons with fill='none' stroke=<rarity color>. Root cause: <MineralIcon mineral={key} size={20} /> is called without a rarity prop, so rarity defaults to 'common' → RARITY_MAP.common.border='transparent' → stroke=null → <Border> returns null.",
+        "selector": "[data-testid=\"inventory-panel\"] [data-testid=\"inv-coal\"] svg polygon[fill='none']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verifications": {
+    "backend_GET_state_new_12_minerals": "PASS — fresh user gets all 12 keys (coal..blackopal) in inventory/mineral_progress/automine, no 'voidstone'.",
+    "backend_PUT_state_accepts_12_keys": "PASS — full round-trip with blackopal=1200 persisted; reset wipes to defaults.",
+    "login_register_MINADICTION_title": "PASS — both pages show h1='MINADICTION' (screenshot confirmed visually).",
+    "scattered_minerals_login": "PASS — exactly 18 mineral SVGs inside .absolute.inset-0.pointer-events-none on both /login and /register.",
+    "game_header_MINADICTION": "PASS — header h1='MINADICTION'; 'DEEPCORE' is NOT present anywhere in DOM.",
+    "xp_bar_title_tooltip_exact": "PASS — wrapping div title attribute = '0 XP / 100' (with full integer formatting via fmtExact); also at L2 with xp=100 the title was set correctly and visible text '100 / 400'.",
+    "inventory_tooltip_xp_gold_prob": "PASS — exact format: 'Coal\\nXP: 1\\nGold: 1\\nProb: 100%' at L1; at L2 'Coal\\nXP: 1\\nGold: 1\\nProb: 80%' and 'Copper\\nXP: 2\\nGold: 3\\nProb: 20%'; iron correctly 'Locked (Lv 3)'.",
+    "level_thresholds_4x": "PASS — at level=1 XP text shows '0 / 100'; at level=2 (seeded) shows '100 / 400' (L3 threshold = 4× L2 = 400). Confirms LEVEL_THRESHOLDS formula L_n = 100·4^(n-2).",
+    "voidstone_removed": "PASS — page.locator('[data-testid=\"inv-voidstone\"]').count() === 0.",
+    "new_minerals_present": "PASS — inv-platinum, inv-alexandrite, inv-blackopal all count===1.",
+    "unique_mineral_shapes": "PASS — gold=<path d='M12 3 C 17 3, 21 7…'> (curved blob), silver=<polygon points='2,18 5,8 7,12 9,5 12,11 14,7 17,13 19,9 22,18'> (multi-peak cluster), platinum=<polygon points='3,10 5,8 19,8 21,10 21,14 19,16 5,16 3,14'> + 3 brushed <line>s, diamond=<polygon points='8,2 16,2 22,8 22,16 16,22 8,22 2,16 2,8'> (octagonal) + 4 star-facet <line>s — all four are clearly distinct.",
+    "probability_no_rare_at_L2": "PASS — after 5-cell drag at L2 (xp=100), inventory delta was {coal: 4, copper: 1} and ALL other mineral counters remained 0. No rare minerals spawned at L2 as required.",
+    "milestone_border_follows_shape": "FAIL — see ui_bugs above. The <Border> JSX in MineralIcon.jsx exists and is correctly wired per-shape, but it is unreachable from the Inventory render path because rarity is not passed.",
+    "regression_drag_to_mine": "PASS — single mouse-down + 5 moves across occupied cells produced inventory delta of exactly 5 (4 coal + 1 copper). Drag stops on mouse-up.",
+    "regression_spawns_keep_running": "PASS — 4 occupied cells visible after 3.5s wait without clicks; drag did not freeze spawn loop.",
+    "regression_sell_buy": "PASS — Sell 1 coal increased coins from 0 → 1 with toast 'Sold 1 × Coal +1 coins'.",
+    "regression_tabs": "PASS — shop/auto/stats/awards/leaders all switch and render (leaderboard fetched 10 rows from /api/leaderboard with no _id leak).",
+    "regression_logout_login": "PASS — logout returns to /login; AuthContext / token lifecycle intact."
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_mining_backend.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/iteration_5.json"
+  ],
+  "action_items": [
+    "Fix Inventory MineralIcon to pass the milestone rarity so the shape-following border renders. In Game.jsx around line 434, change `<MineralIcon mineral={key} size={20} />` to `<MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : 'common'} />`. (Same fix likely needed for the SellRow icon (line 559) and AutoMine row (line 621) if you want consistent milestone borders there too.)"
+  ],
+  "critical_code_review_comments": [
+    "MineralIcon.jsx: Border component is correctly implemented per-shape (polygon/path/ellipse/rect with matching points/d/cx-cy-rx-ry). Bug is purely at the call site in Game.jsx — rarity prop is omitted, so the feature is silently disabled.",
+    "gameConfig.js: computeProbs(level) is correct — verified at L1 (coal=1.0), L2 (coal=0.80, copper=0.20). pickMineral does NOT spawn locked minerals at low levels (verified empirically — 0 occurrences across all rare minerals during L2 drag-test).",
+    "LEVEL_THRESHOLDS formula gives L100 = 100·4^98 ≈ 1.0e+59 — within JS Number range but well beyond practical XP; fmt() handles this with toExponential(2) gracefully.",
+    "fmtExact uses Math.floor + toLocaleString — XP shown as e.g. '100' or '1,000' as expected.",
+    "Game.jsx line 35-36: rarity_mined is declared twice in the same object literal (one with defaults, then immediately overridden). Works (later key wins) but is dead-code-style and could confuse readers. Minor.",
+    "Backend MINERAL_KEYS list and DEFAULT_INVENTORY/PROGRESS/AUTOMINE all consistently use the new 12 keys — no voidstone leaks. Reset and put-state both honor the new schema."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_mining_backend.py (updated MINERAL_KEYS list: removed voidstone, added platinum/alexandrite/blackopal; updated test_put_state_accepts_new_fields persistence assertion to check blackopal=1200 instead of voidstone=1000)"
+  ],
+  "success_rate": { "backend": "100% (8/8)", "frontend": "92% (12/13 — milestone shape-border fails)" },
+  "test_credentials": "Registered fresh users v5test-{rand}@test.com / v5test123 and v5b-{rand}@test.com / v5test123 — both via API; no fixed creds needed.",
+  "seed_data_creation": "Two test users registered via API. One was PUT'd with level=2, xp=100, mineral_progress.coal=100 to test L2 probability and milestone border features. No cleanup performed — TEST_ prefixed users will accumulate; consider periodic cleanup via /api/users.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "After main agent fixes the rarity prop on inventory MineralIcon, re-verify by registering a fresh user, PUT'ing mineral_progress.coal=100 via /api/game/state, reloading /play, and asserting that document.querySelector('[data-testid=\"inv-coal\"]').closest('div[title]').querySelector('svg polygon[fill=\"none\"][stroke]') exists with stroke color matching RARITY_MAP.uncommon.border (#86EFAC). All other 12 verifications already passed and need not be re-run unless main agent changes related code.",
+  "rca of the issue": "ROOT CAUSE — milestone border feature regression: MineralIcon.jsx renderMineral() takes a rarityBorder argument and emits a <Border>…</Border> wrapper that contains a second SVG primitive (polygon/path/ellipse/rect) with fill='none' stroke=<rarity color> matching the silhouette. The wrapper renders ONLY when stroke is truthy (i.e., rarityBorder !== 'transparent'). RARITY_MAP.common.border === 'transparent'. In Game.jsx the Inventory uses `<MineralIcon mineral={key} size={20} />` with no rarity prop, so MineralIcon defaults to rarity='common' → stroke=transparent → Border component returns null. The 'milestone' value is computed (and displayed as '★1 Uncommon' text) but never propagated to the icon. REPRO: register user, PUT mineral_progress.coal=100, reload /play, inspect inv-coal svg → only 2 polygons (lump fill + highlight), no border outline. FIX: pass `rarity={milestone > 0 ? RARITIES[milestone].id : 'common'}` to MineralIcon in the inventory map (and optionally to SellRow/AutoMine icons for consistency)."
+}

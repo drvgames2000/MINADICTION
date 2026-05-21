@@ -75,7 +75,7 @@ class AuthResp(BaseModel):
     token: str
     user: dict
 
-MINERAL_KEYS = ["coal", "copper", "iron", "silver", "gold", "ruby", "emerald", "diamond", "mythril", "voidstone"]
+MINERAL_KEYS = ["coal", "copper", "iron", "silver", "gold", "platinum", "ruby", "emerald", "diamond", "mythril", "alexandrite", "blackopal"]
 RARITY_KEYS = ["common", "uncommon", "rare", "epic", "legendary", "mythic", "heroic", "divine", "ultimate"]
 DEFAULT_INVENTORY = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_PROGRESS = {k: 0 for k in MINERAL_KEYS}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { ScatteredMinerals } from "../components/ScatteredMinerals";
 import { toast } from "sonner";
 
 export default function Register() {
@@ -27,16 +28,18 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center auth-bg p-6">
-      <div className="absolute inset-0 bg-black/60" />
+    <div className="min-h-screen flex items-center justify-center auth-bg p-6 relative overflow-hidden">
+      <div className="absolute inset-0 bg-black/55" />
+      <ScatteredMinerals />
       <form
         onSubmit={onSubmit}
-        className="relative z-10 w-full max-w-md border border-white/10 bg-black/70 backdrop-blur-md p-10 space-y-6"
+        className="relative z-10 w-full max-w-md border border-amber-300/30 bg-black/75 backdrop-blur-md p-10 space-y-6 panel-glow"
         data-testid="register-form"
       >
         <div className="space-y-2">
           <p className="text-xs tracking-[0.4em] text-amber-300 font-mono">// NEW EXCAVATION</p>
-          <h1 className="font-display text-4xl font-black text-white">CLAIM YOUR<br/>OWN MINE</h1>
+          <h1 className="font-display text-5xl font-black text-white leading-none">MINADICTION</h1>
+          <p className="text-amber-200/70 font-mono text-[11px] tracking-widest mt-2">CLAIM YOUR OWN MINE</p>
         </div>
         <div className="space-y-3">
           <div>

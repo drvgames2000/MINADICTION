@@ -3,9 +3,9 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
 import {
-  MINERALS, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
+  MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
-  ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, xpForNext, fmt,
+  ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, xpForNext, fmt, fmtExact, fmtPct, computeProbs,
 } from "../lib/gameConfig";
 import { playMine, playLevelUp } from "../lib/audio";
 import { MineralIcon } from "../components/MineralIcon";
@@ -360,8 +360,8 @@ export default function Game() {
               <span className="font-display font-black text-amber-300 text-lg">◆</span>
             </div>
             <div>
-              <h1 className="font-display text-xl font-black tracking-wide text-amber-100">DEEPCORE</h1>
-              <p className="font-mono text-[10px] tracking-[0.3em] text-amber-300/50">TREASURE PROTOCOL</p>
+              <h1 className="font-display text-xl font-black tracking-wide text-amber-100">MINADICTION</h1>
+              <p className="font-mono text-[10px] tracking-[0.3em] text-amber-300/50">DEEP VEIN PROTOCOL</p>
             </div>
           </div>
           <div className="flex items-center gap-6">
@@ -396,7 +396,7 @@ export default function Game() {
                   <p className="font-display text-2xl font-bold text-amber-100" data-testid="hud-coins">{fmt(state.coins)}</p>
                 </div>
               </div>
-              <div>
+              <div title={`${fmtExact(state.xp)} XP${state.level < MAX_LEVEL ? ` / ${fmtExact(xpReqNext)}` : " (max)"}`} className="cursor-help">
                 <div className="flex justify-between text-[10px] font-mono text-white/50 tracking-widest mb-1">
                   <span>XP</span>
                   <span data-testid="hud-xp">
@@ -412,33 +412,40 @@ export default function Game() {
 
           <Panel title="INVENTORY">
             <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1" data-testid="inventory-panel">
-              {Object.entries(MINERALS).map(([key, m]) => {
-                const unlocked = state.level >= m.minLevel;
-                const count = state.inventory[key] || 0;
-                const prog = state.mineral_progress[key] || 0;
-                const milestone = unlockedMilestones(prog);
-                return (
-                  <div
-                    key={key}
-                    className={`flex items-center justify-between gap-2 px-2 py-1.5 border ${
-                      unlocked ? "border-white/5 hover:border-amber-300/30" : "border-white/5 opacity-30"
-                    } transition-colors`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <MineralIcon mineral={key} size={20} />
-                      <div className="min-w-0">
-                        <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
-                        {milestone > 0 && (
-                          <p className="font-mono text-[9px]" style={{ color: RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border }}>
-                            ★{milestone} {RARITIES[milestone].name}
-                          </p>
-                        )}
+              {(() => {
+                const probs = computeProbs(state.level);
+                return MINERAL_ORDER.map((key) => {
+                  const m = MINERALS[key];
+                  const unlocked = state.level >= m.minLevel;
+                  const count = state.inventory[key] || 0;
+                  const prog = state.mineral_progress[key] || 0;
+                  const milestone = unlockedMilestones(prog);
+                  const prob = probs[key] || 0;
+                  const tip = `${m.name}\nXP: ${m.xp}\nGold: ${m.sell}\nProb: ${unlocked ? fmtPct(prob) : "Locked (Lv " + m.minLevel + ")"}`;
+                  return (
+                    <div
+                      key={key}
+                      title={tip}
+                      className={`flex items-center justify-between gap-2 px-2 py-1.5 border ${
+                        unlocked ? "border-white/5 hover:border-amber-300/30" : "border-white/5 opacity-30"
+                      } transition-colors cursor-help`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <MineralIcon mineral={key} size={20} />
+                        <div className="min-w-0">
+                          <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
+                          {milestone > 0 && (
+                            <p className="font-mono text-[9px]" style={{ color: RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border }}>
+                              ★{milestone} {RARITIES[milestone].name}
+                            </p>
+                          )}
+                        </div>
                       </div>
+                      <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
                     </div>
-                    <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
           </Panel>
         </aside>
