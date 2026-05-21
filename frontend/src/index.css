@@ -6,8 +6,9 @@
 @tailwind utilities;
 
 :root {
-    --bg-base: #0A0A0B;
-    --neon: #00FFFF;
+    --bg-base: #0A0606;
+    --gold: #FBBF24;
+    --gold-soft: #FCD34D;
 }
 
 html, body, #root {
@@ -27,35 +28,160 @@ body {
 .font-body { font-family: 'JetBrains Mono', monospace; }
 .font-mono { font-family: 'JetBrains Mono', monospace; }
 
-/* Backgrounds */
+/* ---------------- BACKGROUNDS ---------------- */
 .auth-bg {
     background:
-        radial-gradient(ellipse at top, rgba(0,255,255,0.07), transparent 60%),
-        radial-gradient(ellipse at bottom right, rgba(217,70,239,0.08), transparent 55%),
+        radial-gradient(ellipse at top, rgba(251,191,36,0.10), transparent 60%),
+        radial-gradient(ellipse at bottom right, rgba(236,72,153,0.10), transparent 55%),
         url('https://static.prod-images.emergentagent.com/jobs/1601f14c-4437-425a-b9a8-38c2319af90d/images/39f19cad0c1acbc58834dff58b93b32dbf9f8c31cb5ba7b3c1d87510cab3671e.png') center/cover;
     position: relative;
 }
 
 .game-bg {
     background:
-        radial-gradient(ellipse at top, rgba(0,255,255,0.04), transparent 60%),
-        radial-gradient(ellipse at bottom, rgba(217,70,239,0.04), transparent 55%),
-        linear-gradient(rgba(10,10,11,0.85), rgba(10,10,11,0.9)),
+        radial-gradient(ellipse 60% 40% at 30% 0%, rgba(251,191,36,0.10), transparent 70%),
+        radial-gradient(ellipse 60% 40% at 80% 100%, rgba(236,72,153,0.08), transparent 70%),
+        radial-gradient(ellipse 80% 60% at 50% 50%, rgba(168,85,247,0.06), transparent 80%),
+        linear-gradient(rgba(10,6,6,0.82), rgba(10,6,6,0.92)),
         url('https://static.prod-images.emergentagent.com/jobs/1601f14c-4437-425a-b9a8-38c2319af90d/images/07d0ac68db0ff257b1ebfbf3c7305fe5c1fa26cc6fa5fe996b7926007e9f84bb.png') center/cover fixed;
 }
 
-/* Mining cell animation */
+.panel-glow {
+    box-shadow: 0 0 0 1px rgba(251,191,36,0.04), 0 8px 24px -10px rgba(251,191,36,0.15) inset;
+}
+
+/* ---------------- CELL ANIMATION ---------------- */
 .cell-spawn-anim {
     animation: cell-spawn 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 @keyframes cell-spawn {
     0% { transform: scale(0); opacity: 0; }
-    70% { transform: scale(1.15); opacity: 1; }
+    70% { transform: scale(1.12); opacity: 1; }
     100% { transform: scale(1); opacity: 1; }
 }
-.cell-active:hover { background: rgba(0,255,255,0.08); }
+.cell-active:hover { background: rgba(251,191,36,0.08); }
 
-/* Sparks */
+/* ---------------- RARITY RINGS ---------------- */
+.rarity-ring { border-radius: 4px; position: relative; }
+.rarity-common { }
+.rarity-uncommon { box-shadow: inset 0 0 0 1.5px #86EFAC, 0 0 6px rgba(134,239,172,0.4); }
+.rarity-rare     { box-shadow: inset 0 0 0 1.5px #60A5FA, 0 0 8px rgba(96,165,250,0.55); }
+.rarity-epic     { box-shadow: inset 0 0 0 1.5px #FB923C, 0 0 10px rgba(251,146,60,0.65); }
+.rarity-legendary{ box-shadow: inset 0 0 0 1.8px #FCD34D, 0 0 14px rgba(252,211,77,0.85); animation: pulse-gold 1.6s ease-in-out infinite; }
+.rarity-mythic   { box-shadow: inset 0 0 0 1.8px #DC2626, 0 0 14px rgba(220,38,38,0.8); }
+.rarity-heroic   { box-shadow: inset 0 0 0 1.8px #0F172A, 0 0 14px rgba(252,211,77,0.7); background: linear-gradient(135deg, rgba(15,23,42,0.6), rgba(252,211,77,0.15)); }
+.rarity-divine   {
+    background: linear-gradient(135deg, #FFFFFF, #E0E7FF, #FFFFFF, #DDD6FE);
+    background-size: 300% 300%;
+    animation: shimmer-pearl 3s ease-in-out infinite;
+    box-shadow: 0 0 16px rgba(255,255,255,0.85);
+}
+.rarity-ultimate {
+    background: linear-gradient(90deg, #ff5252, #ffb347, #f7e84c, #57e389, #6bb6ff, #b76bff, #ff5252);
+    background-size: 300% 300%;
+    animation: shimmer-rainbow 2.5s linear infinite;
+    box-shadow: 0 0 18px rgba(255,255,255,0.6);
+}
+@keyframes pulse-gold {
+    0%, 100% { box-shadow: inset 0 0 0 1.8px #FCD34D, 0 0 8px rgba(252,211,77,0.5); }
+    50%      { box-shadow: inset 0 0 0 1.8px #FCD34D, 0 0 18px rgba(252,211,77,1); }
+}
+@keyframes shimmer-pearl { 0%,100%{background-position:0% 50%} 50%{background-position:100% 50%} }
+@keyframes shimmer-rainbow { 0%{background-position:0% 50%} 100%{background-position:100% 50%} }
+
+/* ---------------- SPAWN FLOURISHES ---------------- */
+.flourish {
+    position: absolute;
+    pointer-events: none;
+    z-index: 5;
+    font-family: 'Unbounded', sans-serif;
+    font-weight: 900;
+}
+.flourish-mythic {
+    top: -2px; left: 50%; transform: translateX(-50%);
+    width: 4px; height: 4px; border-radius: 50%;
+    background: #DC2626;
+    box-shadow: 0 0 8px #DC2626;
+    animation: drop-spark 1.4s ease-out forwards;
+}
+@keyframes drop-spark {
+    0%   { transform: translate(-50%, -100%); opacity: 0; }
+    20%  { transform: translate(-50%, 0%); opacity: 1; }
+    100% { transform: translate(-50%, 60%); opacity: 0; }
+}
+.flourish-heroic {
+    top: -8px; right: -2px;
+    color: #FCD34D;
+    font-size: 11px;
+    text-shadow: 0 0 5px #fff, 0 0 8px #FCD34D;
+    animation: heroic-h 2s ease-out forwards;
+}
+@keyframes heroic-h {
+    0%   { transform: translateY(-6px) scale(0.7); opacity: 0; }
+    20%  { transform: translateY(0) scale(1); opacity: 1; }
+    80%  { transform: translateY(0) scale(1); opacity: 1; }
+    100% { transform: translateY(0) scale(1); opacity: 0; }
+}
+.flourish-divine {
+    top: -8px; left: 50%; transform: translateX(-50%);
+    color: #FFFFFF;
+    font-size: 12px;
+    text-shadow: 0 0 6px #fff, 0 0 12px #DDD6FE;
+    animation: divine-fade 2s ease-out forwards;
+}
+@keyframes divine-fade {
+    0%   { transform: translate(-50%, -10px) scale(0.5); opacity: 0; }
+    30%  { transform: translate(-50%, -2px) scale(1.1); opacity: 1; }
+    100% { transform: translate(-50%, -2px) scale(1); opacity: 0; }
+}
+.flourish-ultimate {
+    top: -6px; left: 50%; transform: translateX(-50%);
+    color: #FFF;
+    font-size: 11px;
+    text-shadow: 0 0 4px #fff, 0 0 10px #FCD34D, 0 0 14px #EC4899;
+    animation: star-twinkle 2.4s ease-out forwards;
+}
+@keyframes star-twinkle {
+    0%   { transform: translate(-50%, -10px) rotate(0); opacity: 0; }
+    25%  { transform: translate(-50%, -2px) rotate(90deg); opacity: 1; }
+    75%  { transform: translate(-50%, -2px) rotate(270deg); opacity: 1; }
+    100% { transform: translate(-50%, -2px) rotate(360deg); opacity: 0; }
+}
+
+/* ---------------- AUTO-MINE DOT & RAY ---------------- */
+.automine-dot {
+    position: absolute;
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: conic-gradient(from 0deg, #ff5252, #ffb347, #f7e84c, #57e389, #6bb6ff, #b76bff, #ff5252);
+    box-shadow: 0 0 6px rgba(255,255,255,0.8);
+    animation: rainbow-spin 1.4s linear infinite;
+    pointer-events: none;
+    z-index: 4;
+}
+@keyframes rainbow-spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+
+.ray-strike {
+    position: absolute;
+    pointer-events: none;
+    top: -100%; left: 50%;
+    width: 3px;
+    height: 200%;
+    background: linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,0.9), rgba(252,211,77,1), rgba(255,255,255,0));
+    transform: translateX(-50%);
+    box-shadow: 0 0 12px rgba(252,211,77,1), 0 0 20px rgba(255,255,255,0.7);
+    animation: ray-fall 600ms ease-out forwards;
+    z-index: 6;
+}
+@keyframes ray-fall {
+    0%   { transform: translate(-50%, -50%) scaleY(0.4); opacity: 0; }
+    30%  { transform: translate(-50%, 0) scaleY(1); opacity: 1; }
+    100% { transform: translate(-50%, 0) scaleY(1); opacity: 0; }
+}
+
+/* ---------------- SPARK PARTICLES ---------------- */
 .spark-particle {
     position: absolute;
     width: 5px;
@@ -83,28 +209,28 @@ body {
     100% { transform: scale(1); opacity: 0; }
 }
 
-/* Shadcn-style tokens (kept for any component reuse) */
+/* Shadcn-style tokens (warm dark) */
 @layer base {
     :root {
-        --background: 0 0% 4%;
-        --foreground: 0 0% 98%;
-        --card: 0 0% 4%;
-        --card-foreground: 0 0% 98%;
-        --popover: 0 0% 4%;
-        --popover-foreground: 0 0% 98%;
-        --primary: 180 100% 50%;
+        --background: 10 30% 4%;
+        --foreground: 40 30% 95%;
+        --card: 10 30% 6%;
+        --card-foreground: 40 30% 95%;
+        --popover: 10 30% 6%;
+        --popover-foreground: 40 30% 95%;
+        --primary: 45 96% 53%;
         --primary-foreground: 0 0% 9%;
-        --secondary: 0 0% 14.9%;
-        --secondary-foreground: 0 0% 98%;
-        --muted: 0 0% 14.9%;
-        --muted-foreground: 0 0% 63.9%;
-        --accent: 0 0% 14.9%;
-        --accent-foreground: 0 0% 98%;
+        --secondary: 30 8% 14%;
+        --secondary-foreground: 40 30% 95%;
+        --muted: 30 8% 14%;
+        --muted-foreground: 30 8% 64%;
+        --accent: 30 8% 14%;
+        --accent-foreground: 40 30% 95%;
         --destructive: 0 62% 50%;
         --destructive-foreground: 0 0% 98%;
-        --border: 0 0% 14.9%;
-        --input: 0 0% 14.9%;
-        --ring: 0 0% 83.1%;
+        --border: 30 8% 14%;
+        --input: 30 8% 14%;
+        --ring: 45 96% 53%;
         --radius: 0;
     }
 }

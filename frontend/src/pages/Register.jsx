@@ -35,7 +35,7 @@ export default function Register() {
         data-testid="register-form"
       >
         <div className="space-y-2">
-          <p className="text-xs tracking-[0.4em] text-cyan-400 font-mono">// NEW EXCAVATION</p>
+          <p className="text-xs tracking-[0.4em] text-amber-300 font-mono">// NEW EXCAVATION</p>
           <h1 className="font-display text-4xl font-black text-white">CLAIM YOUR<br/>OWN MINE</h1>
         </div>
         <div className="space-y-3">
@@ -47,7 +47,7 @@ export default function Register() {
               maxLength={24}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-amber-300"
               data-testid="register-username"
             />
           </div>
@@ -58,7 +58,7 @@ export default function Register() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-amber-300"
               data-testid="register-email"
             />
           </div>
@@ -70,7 +70,7 @@ export default function Register() {
               minLength={4}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-amber-300"
               data-testid="register-password"
             />
           </div>
@@ -78,14 +78,14 @@ export default function Register() {
         <button
           type="submit"
           disabled={busy}
-          className="w-full py-3 bg-cyan-400 text-black font-display font-bold uppercase tracking-widest hover:bg-cyan-300 transition-colors disabled:opacity-50"
+          className="w-full py-3 bg-amber-300 text-black font-display font-bold uppercase tracking-widest hover:bg-amber-200 transition-colors disabled:opacity-50"
           data-testid="register-submit"
         >
           {busy ? "Forging…" : "Begin Excavation"}
         </button>
         <p className="text-center text-sm text-white/60 font-mono">
           Already mining?{" "}
-          <Link to="/login" className="text-cyan-400 hover:underline" data-testid="register-login-link">Sign in</Link>
+          <Link to="/login" className="text-amber-300 hover:underline" data-testid="register-login-link">Sign in</Link>
         </p>
       </form>
     </div>

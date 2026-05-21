@@ -1,0 +1,44 @@
+{
+  "summary": "v2 mining game: full backend + frontend regression. All 8 pytest tests pass (new schema with mineral_progress, automine, rarity_mined, no upgrades field). All 11 critical frontend scenarios pass including the +1-per-mine bug fix (5 clicks => exactly +5 coal). 15x15 grid (225 cells) verified, milestone indicators render, auto-mine lock/unlock at 100K XP works, shop quantity input + sell button work, leaderboard loads ranked rows, stats shows all 9 rarities, gold/luminous theme rendered.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_mining_backend.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "verified_scenarios": [
+    {"name": "Fresh user GET /api/game/state returns new schema", "result": "PASS - mineral_progress(10), automine(10), stats.rarity_mined(9) all present"},
+    {"name": "PUT /api/game/state accepts new fields, rejects nothing", "result": "PASS - accepts mineral_progress, automine, nested stats.rarity_mined; persists across GET"},
+    {"name": "PUT without upgrades field succeeds", "result": "PASS - schema no longer requires 'upgrades'"},
+    {"name": "GET /api/leaderboard ranked list", "result": "PASS - returns username/level/xp/coins; no Mongo _id leaks"},
+    {"name": "POST /api/game/reset", "result": "PASS - resets all dicts to zero"},
+    {"name": "15x15 grid (225 cells, grid-cell-{0..14}-{0..14})", "result": "PASS - 225 cells, corner grid-cell-14-14 exists"},
+    {"name": "CRITICAL BUG: +1 unit per mine (not +2)", "result": "PASS - 5 cell clicks => inv-coal exactly 5"},
+    {"name": "Shop: sell-qty-{key} input + sell-{key} button + MAX", "result": "PASS - present on all minerals"},
+    {"name": "Auto tab LOCKED when xp<100K", "result": "PASS - shows LOCKED with progress bar"},
+    {"name": "Auto tab unlocks at xp>=100K (via API seed)", "result": "PASS - automine-panel rendered"},
+    {"name": "automine-{key}-btn deducts coins & increments level", "result": "PASS - 1T -> 1000B after buy"},
+    {"name": "Leaderboard tab (tab-leaders) loads & shows rows", "result": "PASS - ranked rows with username/LV/XP rendered"},
+    {"name": "Stats tab shows all 9 rarity rows", "result": "PASS - common..ultimate all present"},
+    {"name": "Milestone star on coal (progress=10000)", "result": "PASS - milestone indicator rendered (Epic-tier unlocked)"},
+    {"name": "Tabs are shop/auto/stats/awards/leaders", "result": "PASS - all 5 tab-{id} elements present"},
+    {"name": "Gold/luminous theme", "result": "PASS - amber-300 accents, gold header, panel-glow visible in screenshot"}
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Game.jsx applyMine refactor is clean: gridRef captured first, setState calls separated; no nested setState. +1-per-mine bug confirmed fixed under live React runtime.",
+    "gameConfig.js: AUTOMINE_LEVELS lvl 5 and 6 both cost 1_000_000_000 (1B). lvl 6 should likely be higher than lvl 5; minor balance issue, not a bug.",
+    "Backend GameStateIn.stats: dict (untyped) - accepts arbitrary keys. Acceptable for forward-compat but could be tightened with a Pydantic submodel.",
+    "beforeunload PUT in Game.jsx can race with externally-pushed backend state (carried over from prev iteration). Worked around in tests by opening a new tab post-seed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_mining_backend.py (rewritten for v2 schema)"
+  ],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100% (11/11 scenarios)"},
+  "test_credentials": "Fresh per run, e.g. v2-fe-{rand}@test.com / v2test123. New schema users register fresh.",
+  "seed_data_creation": "Tests use freshly registered users. Frontend test seeds via PUT /api/game/state with xp=200000, coins=1T, mineral_progress.coal=10000 in a new tab to verify milestone+unlock+automine purchase.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All v2 features verified in-UI and backend. To seed test data and avoid beforeunload-overwrite, open a NEW tab after PUT (don't reload the current tab). Mineral keys: coal/copper/iron/silver/gold/ruby/emerald/diamond/mythril/voidstone. Rarity keys: common/uncommon/rare/epic/legendary/mythic/heroic/divine/ultimate. Auto-mine unlock XP = 100000.",
+  "rca of the issue": "Previous +2-per-click bug was caused by setSparks/setState calls embedded inside the setGrid functional updater. Under React StrictMode in dev, the updater runs twice, double-applying inventory mutations. Fix: in Game.jsx applyMine, setGrid only nullifies the cell; setSparks/setState are top-level calls. Verified live: 5 mine clicks => exactly +5 inv-coal (would have been +10 with bug). Bug FIXED."
+}

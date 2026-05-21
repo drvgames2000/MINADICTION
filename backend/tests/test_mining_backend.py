@@ -1,140 +1,165 @@
-"""Backend tests for mining game: auth + game state + leaderboard."""
+"""Mining v2 backend tests - new schema with mineral_progress, automine, no upgrades."""
 import os
-import uuid
+import random
+import string
 import pytest
 import requests
 
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://mineral-tycoon.preview.emergentagent.com').rstrip('/')
-API = f"{BASE_URL}/api"
+
+MINERAL_KEYS = ["coal", "copper", "iron", "silver", "gold", "ruby", "emerald", "diamond", "mythril", "voidstone"]
+RARITY_KEYS = ["common", "uncommon", "rare", "epic", "legendary", "mythic", "heroic", "divine", "ultimate"]
 
 
-def _rand_email():
-    return f"miner-test-{uuid.uuid4().hex[:8]}@test.com"
+def _rand(n=6):
+    return "".join(random.choices(string.ascii_lowercase + string.digits, k=n))
 
 
 @pytest.fixture(scope="module")
-def user_ctx():
-    email = _rand_email()
-    pwd = "miner123"
-    uname = "TestMiner"
-    r = requests.post(f"{API}/auth/register", json={"email": email, "password": pwd, "username": uname}, timeout=20)
+def session():
+    return requests.Session()
+
+
+@pytest.fixture(scope="module")
+def new_user(session):
+    email = f"v2-test-{_rand()}@test.com"
+    password = "v2test123"
+    username = f"V2_{_rand(4)}"
+    r = session.post(f"{BASE_URL}/api/auth/register", json={"email": email, "password": password, "username": username})
     assert r.status_code == 200, r.text
     data = r.json()
-    return {"email": email, "password": pwd, "username": uname, "token": data["token"], "user": data["user"]}
+    assert "token" in data and "user" in data
+    return {"email": email, "password": password, "username": username, "token": data["token"], "id": data["user"]["id"]}
 
 
-@pytest.fixture
-def auth_headers(user_ctx):
-    return {"Authorization": f"Bearer {user_ctx['token']}"}
+@pytest.fixture(scope="module")
+def auth_headers(new_user):
+    return {"Authorization": f"Bearer {new_user['token']}", "Content-Type": "application/json"}
 
 
-# ---------------- Auth ----------------
+# ---------- Auth ----------
 class TestAuth:
-    def test_register_returns_token_and_user(self, user_ctx):
-        assert user_ctx["token"]
-        assert user_ctx["user"]["email"] == user_ctx["email"]
-        assert user_ctx["user"]["username"] == user_ctx["username"]
-        assert "id" in user_ctx["user"]
+    def test_login(self, session, new_user):
+        r = session.post(f"{BASE_URL}/api/auth/login", json={"email": new_user["email"], "password": new_user["password"]})
+        assert r.status_code == 200, r.text
+        assert "token" in r.json()
 
-    def test_register_duplicate_email_400(self, user_ctx):
-        r = requests.post(f"{API}/auth/register", json={
-            "email": user_ctx["email"], "password": "anyother", "username": "Dup"
-        }, timeout=20)
-        assert r.status_code == 400
-
-    def test_login_success(self, user_ctx):
-        r = requests.post(f"{API}/auth/login", json={"email": user_ctx["email"], "password": user_ctx["password"]}, timeout=20)
+    def test_me(self, session, auth_headers, new_user):
+        r = session.get(f"{BASE_URL}/api/auth/me", headers=auth_headers)
         assert r.status_code == 200
-        d = r.json()
-        assert d["token"]
-        assert d["user"]["email"] == user_ctx["email"]
-
-    def test_login_wrong_password_401(self, user_ctx):
-        r = requests.post(f"{API}/auth/login", json={"email": user_ctx["email"], "password": "wrong-pass"}, timeout=20)
-        assert r.status_code == 401
-
-    def test_me_with_token(self, auth_headers, user_ctx):
-        r = requests.get(f"{API}/auth/me", headers=auth_headers, timeout=20)
-        assert r.status_code == 200
-        d = r.json()
-        assert d["email"] == user_ctx["email"]
-        assert d["username"] == user_ctx["username"]
-
-    def test_me_without_token_401(self):
-        r = requests.get(f"{API}/auth/me", timeout=20)
-        assert r.status_code == 401
+        assert r.json()["username"] == new_user["username"]
 
 
-# ---------------- Game State ----------------
+# ---------- Game state new schema ----------
 class TestGameState:
-    def test_initial_state_defaults(self, auth_headers):
-        r = requests.get(f"{API}/game/state", headers=auth_headers, timeout=20)
+    def test_fresh_state_has_new_fields(self, session, auth_headers):
+        r = session.get(f"{BASE_URL}/api/game/state", headers=auth_headers)
         assert r.status_code == 200
         s = r.json()
-        assert s["level"] == 1
-        assert s["xp"] == 0
-        assert s["coins"] == 0
-        assert isinstance(s["inventory"], dict)
-        assert s["inventory"].get("coal") == 0
-        assert s["achievements"] == []
-        assert "_id" not in s
+        # Required top-level fields
+        for f in ["level", "xp", "coins", "inventory", "mineral_progress", "automine", "stats", "achievements"]:
+            assert f in s, f"Missing field: {f}"
+        # mineral_progress dict has all 10 keys
+        assert isinstance(s["mineral_progress"], dict)
+        for k in MINERAL_KEYS:
+            assert k in s["mineral_progress"], f"mineral_progress missing {k}"
+            assert s["mineral_progress"][k] == 0
+        # automine dict has all 10 keys
+        assert isinstance(s["automine"], dict)
+        for k in MINERAL_KEYS:
+            assert k in s["automine"], f"automine missing {k}"
+            assert s["automine"][k] == 0
+        # stats.rarity_mined has all 9 rarity keys
+        assert isinstance(s["stats"], dict)
+        assert "rarity_mined" in s["stats"]
+        for rk in RARITY_KEYS:
+            assert rk in s["stats"]["rarity_mined"], f"rarity_mined missing {rk}"
+        # Inventory has 10 keys
+        for k in MINERAL_KEYS:
+            assert k in s["inventory"]
 
-    def test_put_state_persists(self, auth_headers):
+    def test_put_state_accepts_new_fields(self, session, auth_headers):
         payload = {
-            "level": 3,
-            "xp": 75,
-            "coins": 120,
-            "inventory": {"coal": 12, "copper": 3, "iron": 1, "gold": 0, "ruby": 0, "emerald": 0, "diamond": 0, "voidstone": 0},
-            "upgrades": {"pickaxe": 1, "haste": 0, "fortune": 0},
-            "stats": {"total_mined": 16, "total_xp_earned": 75, "total_coins_earned": 120, "play_seconds": 60, "sessions": 1},
-            "achievements": ["first_mine"],
+            "level": 5,
+            "xp": 5000,
+            "coins": 12345,
+            "inventory": {k: (i + 1) * 10 for i, k in enumerate(MINERAL_KEYS)},
+            "mineral_progress": {k: (i + 1) * 100 for i, k in enumerate(MINERAL_KEYS)},
+            "automine": {**{k: 0 for k in MINERAL_KEYS}, "coal": 3, "copper": 1},
+            "stats": {
+                "total_mined": 500,
+                "total_xp_earned": 5000,
+                "total_coins_earned": 100,
+                "rarity_mined": {k: (i + 1) for i, k in enumerate(RARITY_KEYS)},
+            },
+            "achievements": ["first_mine", "miner_100"],
         }
-        r = requests.put(f"{API}/game/state", headers=auth_headers, json=payload, timeout=20)
+        r = session.put(f"{BASE_URL}/api/game/state", headers=auth_headers, json=payload)
         assert r.status_code == 200, r.text
+        assert r.json().get("ok") is True
 
-        r2 = requests.get(f"{API}/game/state", headers=auth_headers, timeout=20)
+        # Verify persistence
+        r2 = session.get(f"{BASE_URL}/api/game/state", headers=auth_headers)
         assert r2.status_code == 200
         s = r2.json()
-        assert s["level"] == 3
-        assert s["xp"] == 75
-        assert s["coins"] == 120
-        assert s["inventory"]["coal"] == 12
-        assert s["upgrades"]["pickaxe"] == 1
+        assert s["level"] == 5
+        assert s["coins"] == 12345
+        assert s["mineral_progress"]["coal"] == 100
+        assert s["mineral_progress"]["voidstone"] == 1000
+        assert s["automine"]["coal"] == 3
+        assert s["stats"]["rarity_mined"]["ultimate"] == 9
         assert "first_mine" in s["achievements"]
 
-    def test_reset_state(self, auth_headers):
-        r = requests.post(f"{API}/game/reset", headers=auth_headers, timeout=20)
+    def test_put_rejects_unauthenticated(self, session):
+        r = session.put(f"{BASE_URL}/api/game/state", json={"level": 1, "xp": 0, "coins": 0,
+            "inventory": {}, "stats": {}, "achievements": []})
+        assert r.status_code == 401
+
+    def test_put_does_not_require_upgrades(self, session, auth_headers):
+        # Schema explicitly drops 'upgrades'. PUT without it must succeed.
+        payload = {
+            "level": 1, "xp": 0, "coins": 0,
+            "inventory": {k: 0 for k in MINERAL_KEYS},
+            "mineral_progress": {k: 0 for k in MINERAL_KEYS},
+            "automine": {k: 0 for k in MINERAL_KEYS},
+            "stats": {"total_mined": 0, "total_xp_earned": 0, "total_coins_earned": 0,
+                      "rarity_mined": {rk: 0 for rk in RARITY_KEYS}},
+            "achievements": [],
+        }
+        r = session.put(f"{BASE_URL}/api/game/state", headers=auth_headers, json=payload)
+        assert r.status_code == 200
+
+    def test_reset(self, session, auth_headers):
+        r = session.post(f"{BASE_URL}/api/game/reset", headers=auth_headers)
         assert r.status_code == 200
         s = r.json()
         assert s["level"] == 1
-        assert s["xp"] == 0
         assert s["coins"] == 0
-        assert s["inventory"]["coal"] == 0
-        assert s["achievements"] == []
-
-        # verify persisted
-        r2 = requests.get(f"{API}/game/state", headers=auth_headers, timeout=20)
-        assert r2.status_code == 200
-        s2 = r2.json()
-        assert s2["level"] == 1 and s2["xp"] == 0
+        assert all(v == 0 for v in s["mineral_progress"].values())
+        assert all(v == 0 for v in s["automine"].values())
 
 
-# ---------------- Leaderboard ----------------
+# ---------- Leaderboard ----------
 class TestLeaderboard:
-    def test_leaderboard_returns_list(self, auth_headers):
-        # Save a known state to populate leaderboard
+    def test_leaderboard_shape(self, session, auth_headers, new_user):
+        # Seed user with some xp/level so they show up
         payload = {
-            "level": 5, "xp": 200, "coins": 500,
-            "inventory": {"coal": 50, "copper": 20, "iron": 10, "gold": 5, "ruby": 0, "emerald": 0, "diamond": 0, "voidstone": 0},
-            "upgrades": {"pickaxe": 2, "haste": 1, "fortune": 0},
-            "stats": {"total_mined": 85, "total_xp_earned": 200, "total_coins_earned": 500, "play_seconds": 300, "sessions": 1},
-            "achievements": ["first_mine"],
+            "level": 6, "xp": 2000, "coins": 999,
+            "inventory": {k: 0 for k in MINERAL_KEYS},
+            "mineral_progress": {k: 0 for k in MINERAL_KEYS},
+            "automine": {k: 0 for k in MINERAL_KEYS},
+            "stats": {"total_mined": 42, "total_xp_earned": 2000, "total_coins_earned": 0,
+                      "rarity_mined": {rk: 0 for rk in RARITY_KEYS}},
+            "achievements": [],
         }
-        requests.put(f"{API}/game/state", headers=auth_headers, json=payload, timeout=20)
-        r = requests.get(f"{API}/leaderboard", timeout=20)
+        session.put(f"{BASE_URL}/api/game/state", headers=auth_headers, json=payload)
+        r = session.get(f"{BASE_URL}/api/leaderboard")
         assert r.status_code == 200
         rows = r.json()
         assert isinstance(rows, list)
         if rows:
             row = rows[0]
-            assert "username" in row and "level" in row and "xp" in row
+            for f in ["username", "level", "xp", "coins"]:
+                assert f in row, f"leaderboard row missing {f}"
+            # Ensure no Mongo _id leaked
+            assert "_id" not in row

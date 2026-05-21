@@ -2,52 +2,68 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
-import { MINERALS, UPGRADES, ACHIEVEMENTS, LEVEL_THRESHOLDS, MAX_LEVEL, pickMineral, xpForNext } from "../lib/gameConfig";
+import {
+  MINERALS, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
+  AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
+  ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, xpForNext, fmt,
+} from "../lib/gameConfig";
 import { playMine, playLevelUp } from "../lib/audio";
 import { MineralIcon } from "../components/MineralIcon";
+import { SpawnFlourish } from "../components/SpawnFlourish";
 import { SparkLayer, makeSpark } from "../components/Sparks";
 import { toast } from "sonner";
 
-const GRID_SIZE = 20;
 const TOTAL_CELLS = GRID_SIZE * GRID_SIZE;
+const SPAWN_INTERVAL = 1000;
 
-function emptyGrid() {
-  return new Array(TOTAL_CELLS).fill(null); // each cell: null or { mineral }
+function emptyGrid() { return new Array(TOTAL_CELLS).fill(null); }
+
+function ensureFields(state) {
+  return {
+    level: state.level || 1,
+    xp: state.xp || 0,
+    coins: state.coins || 0,
+    inventory: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.inventory || {}) },
+    mineral_progress: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.mineral_progress || {}) },
+    automine: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.automine || {}) },
+    stats: {
+      total_mined: 0,
+      total_xp_earned: 0,
+      total_coins_earned: 0,
+      rarity_mined: { common: 0, uncommon: 0, rare: 0, epic: 0, legendary: 0, mythic: 0, heroic: 0, divine: 0, ultimate: 0 },
+      ...(state.stats || {}),
+      rarity_mined: { common: 0, uncommon: 0, rare: 0, epic: 0, legendary: 0, mythic: 0, heroic: 0, divine: 0, ultimate: 0, ...((state.stats || {}).rarity_mined || {}) },
+    },
+    achievements: state.achievements || [],
+  };
 }
 
 export default function Game() {
   const { user, logout, loading } = useAuth();
-  const [state, setState] = useState(null); // server-synced game state
+  const [state, setState] = useState(null);
   const [grid, setGrid] = useState(emptyGrid);
   const [sparks, setSparks] = useState([]);
   const [levelUpFlash, setLevelUpFlash] = useState(null);
   const [tab, setTab] = useState("shop");
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [rayStrikes, setRayStrikes] = useState([]); // [{id, cellIdx}]
   const stateRef = useRef(state);
+  const gridRef = useRef(grid);
   const lastSaveRef = useRef(0);
   stateRef.current = state;
+  gridRef.current = grid;
 
   // Load state on mount
   useEffect(() => {
     if (!user) return;
-    api.get("/game/state").then(({ data }) => {
-      setState({
-        level: data.level,
-        xp: data.xp,
-        coins: data.coins,
-        inventory: data.inventory,
-        upgrades: data.upgrades,
-        stats: data.stats,
-        achievements: data.achievements || [],
-      });
-    });
+    api.get("/game/state").then(({ data }) => setState(ensureFields(data)));
   }, [user]);
 
-  // Save state (debounced via interval)
+  // Auto-save
   const saveState = useCallback(async (s) => {
     if (!s) return;
     try { await api.put("/game/state", s); } catch (e) {}
   }, []);
-
   useEffect(() => {
     if (!state) return;
     const id = setInterval(() => {
@@ -60,15 +76,14 @@ export default function Game() {
     return () => clearInterval(id);
   }, [state, saveState]);
 
-  // Save on page unload
+  // Save on unload
   useEffect(() => {
     const handler = () => {
       const s = stateRef.current;
       if (!s) return;
       const token = localStorage.getItem("mining_token");
-      const url = `${process.env.REACT_APP_BACKEND_URL}/api/game/state`;
       try {
-        fetch(url, {
+        fetch(`${process.env.REACT_APP_BACKEND_URL}/api/game/state`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify(s),
@@ -81,121 +96,196 @@ export default function Game() {
   }, []);
 
   // Spawn loop
-  const spawnInterval = useMemo(() => {
-    if (!state) return 1000;
-    return UPGRADES.haste.effect(state.upgrades.haste || 0);
-  }, [state]);
-
-  const fortuneMult = useMemo(() => {
-    if (!state) return 1;
-    return UPGRADES.fortune.effect(state.upgrades.fortune || 0);
-  }, [state]);
-
   useEffect(() => {
     if (!state) return;
     const id = setInterval(() => {
+      const s = stateRef.current;
+      if (!s) return;
       setGrid((g) => {
-        // find empty cells
         const empties = [];
         for (let i = 0; i < g.length; i++) if (!g[i]) empties.push(i);
         if (empties.length === 0) return g;
         const idx = empties[Math.floor(Math.random() * empties.length)];
-        const mineral = pickMineral(stateRef.current.level, fortuneMult);
+        const mineralKey = pickMineral(s.level);
+        const rarityKey = pickRarity(s.mineral_progress[mineralKey] || 0);
         const ng = g.slice();
-        ng[idx] = { mineral, spawnedAt: Date.now() };
+        ng[idx] = { mineral: mineralKey, rarity: rarityKey, spawnedAt: Date.now() };
         return ng;
       });
-    }, spawnInterval);
+    }, SPAWN_INTERVAL);
     return () => clearInterval(id);
-  }, [state, spawnInterval, fortuneMult]);
+  }, [state]);
 
-  // Mine handler
-  const onMine = (idx, evt) => {
-    // Capture DOM coords synchronously before any setState (React nullifies currentTarget after handler)
-    const rect = evt.currentTarget.getBoundingClientRect();
-    const sparkX = rect.left + rect.width / 2;
-    const sparkY = rect.top + rect.height / 2;
-    setGrid((g) => {
-      const cell = g[idx];
-      if (!cell) return g;
-      const mineralKey = cell.mineral;
-      const mineral = MINERALS[mineralKey];
-      const ng = g.slice();
+  // Apply a mine action (cell idx). spark coords optional.
+  const applyMine = useCallback((idx, sparkX, sparkY, byAuto = false) => {
+    const g = gridRef.current;
+    const cell = g[idx];
+    if (!cell) return;
+    const mineralKey = cell.mineral;
+    const rarityKey = cell.rarity || "common";
+    const mineral = MINERALS[mineralKey];
+    const rarity = RARITY_MAP[rarityKey];
+    const yieldAmt = rarity.mult; // units of resource, also milestone progress
+    const xpGain = mineral.xp * rarity.mult;
+
+    // Update grid (synchronously via functional setState — kept simple, no nested setState)
+    setGrid((prevG) => {
+      if (!prevG[idx]) return prevG;
+      const ng = prevG.slice();
       ng[idx] = null;
-
-      // Sound + spark
-      playMine(mineralKey);
-      setSparks((s) => [...s, makeSpark(sparkX, sparkY, mineral.color)]);
-
-      // Update state
-      setState((prev) => {
-        if (!prev) return prev;
-        const mult = UPGRADES.pickaxe.effect(prev.upgrades.pickaxe || 0);
-        const gained = Math.floor(mineral.xp * mult);
-        const newInv = { ...prev.inventory, [mineralKey]: (prev.inventory[mineralKey] || 0) + 1 };
-        const newStats = {
-          ...prev.stats,
-          total_mined: prev.stats.total_mined + 1,
-          total_xp_earned: prev.stats.total_xp_earned + gained,
-        };
-        let newLevel = prev.level;
-        let newXp = prev.xp + gained;
-        while (newLevel < MAX_LEVEL && newXp >= LEVEL_THRESHOLDS[newLevel + 1]) {
-          newLevel += 1;
-          const unlocked = Object.entries(MINERALS).find(([, m]) => m.minLevel === newLevel);
-          setLevelUpFlash({ level: newLevel, mineral: unlocked ? unlocked[0] : null });
-          setTimeout(() => setLevelUpFlash(null), 2200);
-          playLevelUp();
-        }
-        const next = {
-          ...prev,
-          xp: newXp,
-          level: newLevel,
-          inventory: newInv,
-          stats: newStats,
-        };
-        // achievements
-        const earned = ACHIEVEMENTS.filter((a) => !next.achievements.includes(a.id) && a.check(next));
-        if (earned.length) {
-          earned.forEach((a) => toast.success(`Achievement: ${a.name}`, { description: a.desc }));
-          next.achievements = [...next.achievements, ...earned.map((a) => a.id)];
-        }
-        return next;
-      });
       return ng;
     });
-  };
 
-  const sellAll = (key) => {
+    // Sound + spark
+    playMine(mineralKey);
+    if (sparkX != null && sparkY != null) {
+      const color = rarityKey === "common" ? mineral.color : (rarity.border === "rainbow" ? "#FBBF24" : rarity.border);
+      setSparks((s) => [...s, makeSpark(sparkX, sparkY, color)]);
+    }
+    if (byAuto) {
+      setRayStrikes((rs) => [...rs, { id: Date.now() + Math.random(), cellIdx: idx }]);
+    }
+
     setState((prev) => {
-      const count = prev.inventory[key] || 0;
-      if (count <= 0) return prev;
-      const earned = count * MINERALS[key].sell;
-      toast.success(`Sold ${count} × ${MINERALS[key].name}`, { description: `+${earned} coins` });
+      if (!prev) return prev;
+      const prevProgress = prev.mineral_progress[mineralKey] || 0;
+      const prevUnlocked = unlockedMilestones(prevProgress);
+      const newProgress = prevProgress + yieldAmt;
+      const newUnlocked = unlockedMilestones(newProgress);
+
+      const newInv = { ...prev.inventory, [mineralKey]: (prev.inventory[mineralKey] || 0) + yieldAmt };
+      const newMP = { ...prev.mineral_progress, [mineralKey]: newProgress };
+      const newRM = { ...prev.stats.rarity_mined, [rarityKey]: (prev.stats.rarity_mined[rarityKey] || 0) + 1 };
+      const newStats = {
+        ...prev.stats,
+        total_mined: prev.stats.total_mined + 1,
+        total_xp_earned: prev.stats.total_xp_earned + xpGain,
+        rarity_mined: newRM,
+      };
+
+      let newLevel = prev.level;
+      let newXp = prev.xp + xpGain;
+      const wasUnderAutomine = prev.xp < AUTOMINE_UNLOCK_XP;
+      while (newLevel < MAX_LEVEL && newXp >= LEVEL_THRESHOLDS[newLevel + 1]) {
+        newLevel += 1;
+        const unlockedMin = Object.entries(MINERALS).find(([, m]) => m.minLevel === newLevel);
+        setLevelUpFlash({ level: newLevel, mineral: unlockedMin ? unlockedMin[0] : null });
+        setTimeout(() => setLevelUpFlash(null), 2200);
+        playLevelUp();
+      }
+      if (wasUnderAutomine && newXp >= AUTOMINE_UNLOCK_XP) {
+        toast.success("Auto-mining unlocked!", { description: "Visit the Auto tab to start automating." });
+      }
+      if (newUnlocked > prevUnlocked) {
+        const newR = RARITIES[newUnlocked];
+        toast.success(`${mineral.name}: ${newR.name} unlocked!`, {
+          description: `New rarity may appear when mining ${mineral.name}.`,
+        });
+      }
+
+      const next = {
+        ...prev,
+        xp: newXp,
+        level: newLevel,
+        inventory: newInv,
+        mineral_progress: newMP,
+        stats: newStats,
+      };
+      const earned = ACHIEVEMENTS.filter((a) => !next.achievements.includes(a.id) && a.check(next));
+      if (earned.length) {
+        earned.forEach((a) => toast.success(`Achievement: ${a.name}`, { description: a.desc }));
+        next.achievements = [...next.achievements, ...earned.map((a) => a.id)];
+      }
+      return next;
+    });
+  }, []);
+
+  // Click-mine handler (capture coords synchronously)
+  const onMine = useCallback((idx, evt) => {
+    const rect = evt.currentTarget.getBoundingClientRect();
+    applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);
+  }, [applyMine]);
+
+  // Auto-mining: one interval per mineral that has automine level > 0
+  useEffect(() => {
+    if (!state) return;
+    const timers = [];
+    Object.entries(state.automine).forEach(([mineralKey, lvl]) => {
+      if (!lvl || lvl < 1) return;
+      const cfg = AUTOMINE_LEVELS[lvl - 1];
+      const maxRarityIdx = cfg.maxRarityIdx;
+      const tick = () => {
+        const g = gridRef.current;
+        // Find candidate cells for this mineral with rarity within cap
+        const candidates = [];
+        for (let i = 0; i < g.length; i++) {
+          const c = g[i];
+          if (!c || c.mineral !== mineralKey) continue;
+          const rIdx = RARITIES.findIndex((r) => r.id === (c.rarity || "common"));
+          if (rIdx <= maxRarityIdx) candidates.push(i);
+        }
+        if (candidates.length === 0) return;
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        // Find cell's DOM rect for sparks
+        const el = document.querySelector(`[data-testid="grid-cell-${pick % GRID_SIZE}-${Math.floor(pick / GRID_SIZE)}"]`);
+        let sx = null, sy = null;
+        if (el) {
+          const r = el.getBoundingClientRect();
+          sx = r.left + r.width / 2;
+          sy = r.top + r.height / 2;
+        }
+        applyMine(pick, sx, sy, true);
+      };
+      const id = setInterval(tick, cfg.interval);
+      timers.push(id);
+    });
+    return () => timers.forEach(clearInterval);
+  }, [state?.automine, applyMine, state]);
+
+  // Cleanup ray strikes after animation
+  useEffect(() => {
+    if (rayStrikes.length === 0) return;
+    const id = setTimeout(() => setRayStrikes((rs) => rs.slice(1)), 600);
+    return () => clearTimeout(id);
+  }, [rayStrikes]);
+
+  // Fetch leaderboard when tab opens
+  useEffect(() => {
+    if (tab !== "leaders") return;
+    api.get("/leaderboard").then(({ data }) => setLeaderboard(data)).catch(() => {});
+  }, [tab]);
+
+  const sellQty = (key, qty) => {
+    setState((prev) => {
+      const have = prev.inventory[key] || 0;
+      const sellN = Math.min(qty, have);
+      if (sellN <= 0) return prev;
+      const earned = sellN * MINERALS[key].sell;
+      toast.success(`Sold ${fmt(sellN)} × ${MINERALS[key].name}`, { description: `+${fmt(earned)} coins` });
       return {
         ...prev,
         coins: prev.coins + earned,
-        inventory: { ...prev.inventory, [key]: 0 },
+        inventory: { ...prev.inventory, [key]: have - sellN },
         stats: { ...prev.stats, total_coins_earned: prev.stats.total_coins_earned + earned },
       };
     });
   };
 
-  const buyUpgrade = (key) => {
+  const buyAutomine = (key) => {
     setState((prev) => {
-      const lvl = prev.upgrades[key] || 0;
-      const cfg = UPGRADES[key];
-      if (lvl >= cfg.maxLevel) return prev;
-      const cost = cfg.cost(lvl);
-      if (prev.coins < cost) {
-        toast.error("Not enough coins");
+      if (prev.xp < AUTOMINE_UNLOCK_XP) {
+        toast.error("Auto-mining locked until 100K XP");
         return prev;
       }
-      toast.success(`Upgraded ${cfg.name} → Lv ${lvl + 1}`);
+      const lvl = prev.automine[key] || 0;
+      if (lvl >= AUTOMINE_MAX_LEVEL) return prev;
+      const cfg = AUTOMINE_LEVELS[lvl];
+      if (prev.coins < cfg.cost) { toast.error("Not enough coins"); return prev; }
+      toast.success(`${MINERALS[key].name} auto-mine Lv ${lvl + 1}`);
       return {
         ...prev,
-        coins: prev.coins - cost,
-        upgrades: { ...prev.upgrades, [key]: lvl + 1 },
+        coins: prev.coins - cfg.cost,
+        automine: { ...prev.automine, [key]: lvl + 1 },
       };
     });
   };
@@ -214,9 +304,9 @@ export default function Game() {
 
       {levelUpFlash && (
         <div className="fixed inset-0 z-40 flex items-center justify-center pointer-events-none">
-          <div className="absolute inset-0 bg-cyan-400/10 animate-pulse" />
+          <div className="absolute inset-0 bg-amber-300/10 animate-pulse" />
           <div className="relative text-center level-up-anim">
-            <p className="text-cyan-400 font-mono tracking-[0.4em] text-sm">// LEVEL UP</p>
+            <p className="text-amber-300 font-mono tracking-[0.4em] text-sm">// LEVEL UP</p>
             <h2 className="font-display text-7xl font-black text-white mt-2">LV {levelUpFlash.level}</h2>
             {levelUpFlash.mineral && (
               <p className="font-mono text-white/80 mt-2 uppercase tracking-widest">
@@ -228,25 +318,25 @@ export default function Game() {
       )}
 
       {/* Header */}
-      <header className="border-b border-white/10 backdrop-blur-md bg-black/40">
+      <header className="border-b border-amber-300/20 backdrop-blur-md bg-black/40">
         <div className="max-w-[1600px] mx-auto px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <div className="w-10 h-10 border border-cyan-400/60 flex items-center justify-center">
-              <span className="font-display font-black text-cyan-400">◆</span>
+            <div className="w-10 h-10 border border-amber-300/60 flex items-center justify-center bg-amber-300/5">
+              <span className="font-display font-black text-amber-300 text-lg">◆</span>
             </div>
             <div>
-              <h1 className="font-display text-xl font-black tracking-wide">DEEPCORE</h1>
-              <p className="font-mono text-[10px] tracking-[0.3em] text-white/40">UNDERGROUND PROTOCOL</p>
+              <h1 className="font-display text-xl font-black tracking-wide text-amber-100">DEEPCORE</h1>
+              <p className="font-mono text-[10px] tracking-[0.3em] text-amber-300/50">TREASURE PROTOCOL</p>
             </div>
           </div>
           <div className="flex items-center gap-6">
             <div className="text-right font-mono text-xs">
               <p className="text-white/40 tracking-widest">OPERATOR</p>
-              <p className="text-white">{user.username}</p>
+              <p className="text-amber-100">{user.username}</p>
             </div>
             <button
               onClick={logout}
-              className="px-3 py-1.5 border border-white/20 hover:border-cyan-400 hover:text-cyan-400 font-mono text-xs uppercase tracking-widest transition-colors"
+              className="px-3 py-1.5 border border-white/20 hover:border-amber-300 hover:text-amber-300 font-mono text-xs uppercase tracking-widest transition-colors"
               data-testid="logout-btn"
             >
               Logout
@@ -256,7 +346,7 @@ export default function Game() {
       </header>
 
       {/* Body */}
-      <div className="max-w-[1600px] mx-auto px-6 py-6 grid grid-cols-1 lg:grid-cols-[300px_1fr_320px] gap-6">
+      <div className="max-w-[1600px] mx-auto px-6 py-6 grid grid-cols-1 lg:grid-cols-[300px_1fr_340px] gap-6">
         {/* LEFT */}
         <aside className="space-y-4">
           <Panel title="OPERATOR">
@@ -264,44 +354,53 @@ export default function Game() {
               <div className="flex items-end justify-between">
                 <div>
                   <p className="font-mono text-xs text-white/40 tracking-widest">LEVEL</p>
-                  <p className="font-display text-5xl font-black text-cyan-400" data-testid="hud-level">{state.level}</p>
+                  <p className="font-display text-5xl font-black text-amber-300" data-testid="hud-level">{state.level}</p>
                 </div>
                 <div className="text-right">
                   <p className="font-mono text-xs text-white/40 tracking-widest">COINS</p>
-                  <p className="font-display text-2xl font-bold" data-testid="hud-coins">{state.coins.toLocaleString()}</p>
+                  <p className="font-display text-2xl font-bold text-amber-100" data-testid="hud-coins">{fmt(state.coins)}</p>
                 </div>
               </div>
               <div>
                 <div className="flex justify-between text-[10px] font-mono text-white/50 tracking-widest mb-1">
                   <span>XP</span>
                   <span data-testid="hud-xp">
-                    {state.xp.toLocaleString()} {state.level < MAX_LEVEL && `/ ${xpReqNext.toLocaleString()}`}
+                    {fmt(state.xp)} {state.level < MAX_LEVEL && `/ ${fmt(xpReqNext)}`}
                   </span>
                 </div>
                 <div className="h-2 bg-white/10 overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-cyan-400 to-fuchsia-500 transition-all" style={{ width: `${xpPct}%` }} />
+                  <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
                 </div>
               </div>
             </div>
           </Panel>
 
           <Panel title="INVENTORY">
-            <div className="space-y-1.5" data-testid="inventory-panel">
+            <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1" data-testid="inventory-panel">
               {Object.entries(MINERALS).map(([key, m]) => {
                 const unlocked = state.level >= m.minLevel;
                 const count = state.inventory[key] || 0;
+                const prog = state.mineral_progress[key] || 0;
+                const milestone = unlockedMilestones(prog);
                 return (
                   <div
                     key={key}
                     className={`flex items-center justify-between gap-2 px-2 py-1.5 border ${
-                      unlocked ? "border-white/5 hover:border-white/20" : "border-white/5 opacity-30"
+                      unlocked ? "border-white/5 hover:border-amber-300/30" : "border-white/5 opacity-30"
                     } transition-colors`}
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <MineralIcon mineral={key} size={20} />
-                      <span className="font-mono text-xs uppercase tracking-wider">{m.name}</span>
+                      <div className="min-w-0">
+                        <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
+                        {milestone > 0 && (
+                          <p className="font-mono text-[9px]" style={{ color: RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border }}>
+                            ★{milestone} {RARITIES[milestone].name}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <span className="font-mono text-sm font-bold" data-testid={`inv-${key}`}>{count}</span>
+                    <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
                   </div>
                 );
               })}
@@ -312,33 +411,37 @@ export default function Game() {
         {/* CENTER GRID */}
         <main className="space-y-3">
           <div className="flex items-center justify-between">
-            <p className="font-mono text-xs tracking-[0.3em] text-white/40">// MINING_GRID_20×20</p>
+            <p className="font-mono text-xs tracking-[0.3em] text-amber-300/60">// MINING_GRID_{GRID_SIZE}×{GRID_SIZE}</p>
             <p className="font-mono text-xs tracking-widest text-white/40">
-              SPAWN <span className="text-cyan-400">{spawnInterval}ms</span>
+              SPAWN <span className="text-amber-300">{SPAWN_INTERVAL}ms</span>
             </p>
           </div>
           <div
-            className="grid border border-white/10 bg-black/40 p-1 aspect-square mx-auto"
-            style={{ gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`, maxWidth: "min(900px, 100%)" }}
+            className="grid border border-amber-300/15 bg-black/40 p-1 aspect-square mx-auto"
+            style={{ gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`, maxWidth: "min(820px, 100%)" }}
             data-testid="mining-grid"
           >
             {grid.map((cell, i) => {
               const x = i % GRID_SIZE;
               const y = Math.floor(i / GRID_SIZE);
+              const isStriking = rayStrikes.find((r) => r.cellIdx === i);
               return (
                 <button
                   key={i}
                   onClick={cell ? (e) => onMine(i, e) : undefined}
-                  className={`aspect-square flex items-center justify-center border border-white/[0.04] ${
-                    cell ? "cell-active cursor-pointer" : "hover:bg-white/[0.03]"
+                  className={`relative aspect-square flex items-center justify-center border border-white/[0.04] ${
+                    cell ? "cell-active cursor-pointer" : "hover:bg-amber-300/[0.04]"
                   }`}
                   data-testid={`grid-cell-${x}-${y}`}
                 >
                   {cell && (
-                    <div className="cell-spawn-anim w-full h-full flex items-center justify-center">
-                      <MineralIcon mineral={cell.mineral} size={Math.floor(Math.min(900 / GRID_SIZE, 36) * 0.85)} />
+                    <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
+                      <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.floor(Math.min(820 / GRID_SIZE, 44) * 0.78)} />
+                      <SpawnFlourish rarity={cell.rarity} />
+                      {state.automine[cell.mineral] > 0 && <span className="automine-dot" />}
                     </div>
                   )}
+                  {isStriking && <span className="ray-strike" />}
                 </button>
               );
             })}
@@ -346,19 +449,20 @@ export default function Game() {
         </main>
 
         {/* RIGHT */}
-        <aside className="space-y-4">
-          <div className="flex gap-1 border border-white/10">
+        <aside className="space-y-3">
+          <div className="grid grid-cols-5 gap-px border border-white/10">
             {[
               { id: "shop", label: "Shop" },
-              { id: "upgrades", label: "Upgrades" },
+              { id: "auto", label: "Auto" },
               { id: "stats", label: "Stats" },
-              { id: "achievements", label: "Awards" },
+              { id: "awards", label: "Awards" },
+              { id: "leaders", label: "Top" },
             ].map((t) => (
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`flex-1 py-2 font-mono text-[10px] uppercase tracking-widest transition-colors ${
-                  tab === t.id ? "bg-cyan-400 text-black" : "bg-black/40 text-white/60 hover:text-white"
+                className={`py-2 font-mono text-[10px] uppercase tracking-widest transition-colors ${
+                  tab === t.id ? "bg-amber-300 text-black" : "bg-black/40 text-white/60 hover:text-amber-100"
                 }`}
                 data-testid={`tab-${t.id}`}
               >
@@ -367,10 +471,11 @@ export default function Game() {
             ))}
           </div>
 
-          {tab === "shop" && <ShopPanel state={state} onSell={sellAll} />}
-          {tab === "upgrades" && <UpgradePanel state={state} onBuy={buyUpgrade} />}
+          {tab === "shop" && <ShopPanel state={state} onSell={sellQty} />}
+          {tab === "auto" && <AutoMinePanel state={state} onBuy={buyAutomine} />}
           {tab === "stats" && <StatsPanel state={state} />}
-          {tab === "achievements" && <AchievementsPanel state={state} />}
+          {tab === "awards" && <AchievementsPanel state={state} />}
+          {tab === "leaders" && <LeaderboardPanel rows={leaderboard} me={user} />}
         </aside>
       </div>
     </div>
@@ -379,10 +484,10 @@ export default function Game() {
 
 function Panel({ title, children }) {
   return (
-    <section className="border border-white/10 bg-black/50 backdrop-blur-md">
-      <header className="px-3 py-2 border-b border-white/10 flex justify-between items-center">
-        <h3 className="font-mono text-[10px] tracking-[0.3em] text-white/60">{title}</h3>
-        <span className="text-cyan-400 font-mono text-[10px]">◆</span>
+    <section className="border border-amber-300/15 bg-black/55 backdrop-blur-md panel-glow">
+      <header className="px-3 py-2 border-b border-amber-300/15 flex justify-between items-center bg-amber-300/[0.03]">
+        <h3 className="font-mono text-[10px] tracking-[0.3em] text-amber-200/70">{title}</h3>
+        <span className="text-amber-300 font-mono text-[10px]">◆</span>
       </header>
       <div className="p-3">{children}</div>
     </section>
@@ -392,57 +497,102 @@ function Panel({ title, children }) {
 function ShopPanel({ state, onSell }) {
   return (
     <Panel title="MARKET">
-      <p className="font-mono text-[10px] text-white/40 mb-3">Sell minerals for coins.</p>
-      <div className="space-y-1.5">
-        {Object.entries(MINERALS).map(([key, m]) => {
-          const count = state.inventory[key] || 0;
-          return (
-            <div key={key} className="flex items-center justify-between gap-2 px-2 py-1.5 border border-white/5">
-              <div className="flex items-center gap-2 flex-1 min-w-0">
-                <MineralIcon mineral={key} size={20} />
-                <div className="min-w-0">
-                  <p className="font-mono text-xs uppercase truncate">{m.name}</p>
-                  <p className="font-mono text-[10px] text-white/40">{m.sell} / unit</p>
-                </div>
-              </div>
-              <button
-                onClick={() => onSell(key)}
-                disabled={count === 0}
-                className="px-2 py-1 border border-cyan-400/40 hover:bg-cyan-400 hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-white font-mono text-[10px] tracking-widest"
-                data-testid={`sell-${key}`}
-              >
-                SELL {count}
-              </button>
-            </div>
-          );
-        })}
+      <p className="font-mono text-[10px] text-white/40 mb-3">Choose quantity to sell.</p>
+      <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
+        {Object.entries(MINERALS).map(([key, m]) => (
+          <SellRow key={key} mineralKey={key} mineral={m} count={state.inventory[key] || 0} onSell={onSell} />
+        ))}
       </div>
     </Panel>
   );
 }
 
-function UpgradePanel({ state, onBuy }) {
+function SellRow({ mineralKey, mineral, count, onSell }) {
+  const [qty, setQty] = useState(1);
+  useEffect(() => { if (qty > count) setQty(count || 0); }, [count, qty]);
+  const validQty = Math.max(0, Math.min(qty, count));
+  const earned = validQty * mineral.sell;
   return (
-    <Panel title="UPGRADES">
-      <div className="space-y-3">
-        {Object.entries(UPGRADES).map(([key, u]) => {
-          const lvl = state.upgrades[key] || 0;
-          const maxed = lvl >= u.maxLevel;
-          const cost = maxed ? 0 : u.cost(lvl);
+    <div className="border border-white/5 p-2 space-y-1.5">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2 min-w-0">
+          <MineralIcon mineral={mineralKey} size={18} />
+          <p className="font-mono text-xs uppercase truncate">{mineral.name}</p>
+        </div>
+        <p className="font-mono text-[10px] text-white/40">{mineral.sell}/u · {fmt(count)}</p>
+      </div>
+      <div className="flex gap-1">
+        <input
+          type="number"
+          min={0}
+          max={count}
+          value={qty}
+          onChange={(e) => setQty(Math.max(0, parseInt(e.target.value) || 0))}
+          className="flex-1 min-w-0 px-2 py-1 bg-black/60 border border-white/10 font-mono text-xs text-white focus:outline-none focus:border-amber-300"
+          data-testid={`sell-qty-${mineralKey}`}
+        />
+        <button onClick={() => setQty(count)} disabled={count === 0} className="px-2 py-1 border border-white/10 hover:border-amber-300 font-mono text-[10px] disabled:opacity-30">
+          MAX
+        </button>
+        <button
+          onClick={() => onSell(mineralKey, validQty)}
+          disabled={validQty === 0}
+          className="px-2 py-1 border border-amber-300/50 bg-amber-300/10 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/10 disabled:hover:text-white font-mono text-[10px] tracking-widest"
+          data-testid={`sell-${mineralKey}`}
+        >
+          SELL +{fmt(earned)}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AutoMinePanel({ state, onBuy }) {
+  const locked = state.xp < AUTOMINE_UNLOCK_XP;
+  if (locked) {
+    const pct = Math.min(100, (state.xp / AUTOMINE_UNLOCK_XP) * 100);
+    return (
+      <Panel title="AUTO-MINE">
+        <div className="space-y-3 py-4 text-center">
+          <p className="font-display text-2xl text-amber-300/70">LOCKED</p>
+          <p className="font-mono text-[11px] text-white/60">Reach <span className="text-amber-300">100K XP</span> to unlock automated mining.</p>
+          <div className="h-2 bg-white/10 overflow-hidden">
+            <div className="h-full bg-gradient-to-r from-amber-300 to-pink-500 transition-all" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="font-mono text-[10px] text-white/40">{fmt(state.xp)} / {fmt(AUTOMINE_UNLOCK_XP)}</p>
+        </div>
+      </Panel>
+    );
+  }
+  return (
+    <Panel title="AUTO-MINE">
+      <p className="font-mono text-[10px] text-white/40 mb-2">Auto-mines this resource on the grid.</p>
+      <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1" data-testid="automine-panel">
+        {Object.entries(MINERALS).map(([key, m]) => {
+          const lvl = state.automine[key] || 0;
+          const maxed = lvl >= AUTOMINE_MAX_LEVEL;
+          const cfg = maxed ? AUTOMINE_LEVELS[AUTOMINE_LEVELS.length - 1] : AUTOMINE_LEVELS[lvl];
+          const nextCost = maxed ? 0 : cfg.cost;
+          const cap = RARITIES[cfg.maxRarityIdx];
           return (
-            <div key={key} className="border border-white/10 p-2 space-y-2">
-              <div className="flex justify-between items-baseline">
-                <p className="font-mono text-xs uppercase tracking-widest">{u.name}</p>
-                <p className="font-mono text-[10px] text-cyan-400">LV {lvl}/{u.maxLevel}</p>
+            <div key={key} className="border border-white/10 p-2 space-y-1">
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-2">
+                  <MineralIcon mineral={key} size={18} />
+                  <p className="font-mono text-[11px] uppercase tracking-wider">{m.name}</p>
+                </div>
+                <p className="font-mono text-[10px] text-amber-300">LV {lvl}/{AUTOMINE_MAX_LEVEL}</p>
               </div>
-              <p className="font-mono text-[10px] text-white/50">{u.desc}</p>
+              <p className="font-mono text-[9.5px] text-white/50">
+                {lvl > 0 ? `1 per ${cfg.interval / 1000}s · up to ${cap.name}` : "Not active"}
+              </p>
               <button
                 onClick={() => onBuy(key)}
-                disabled={maxed || state.coins < cost}
-                className="w-full py-1.5 border border-cyan-400/40 hover:bg-cyan-400 hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-white font-mono text-[10px] tracking-widest"
-                data-testid={`upgrade-${key}-btn`}
+                disabled={maxed || state.coins < nextCost}
+                className="w-full py-1 border border-amber-300/40 bg-amber-300/5 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/5 disabled:hover:text-white font-mono text-[10px] tracking-widest"
+                data-testid={`automine-${key}-btn`}
               >
-                {maxed ? "MAXED" : `BUY • ${cost.toLocaleString()}`}
+                {maxed ? "MAXED" : `LV ${lvl + 1} • ${fmt(nextCost)}`}
               </button>
             </div>
           );
@@ -454,19 +604,28 @@ function UpgradePanel({ state, onBuy }) {
 
 function StatsPanel({ state }) {
   const rows = [
-    ["Total Mined", state.stats.total_mined.toLocaleString()],
-    ["Total XP", state.stats.total_xp_earned.toLocaleString()],
-    ["Coins Earned", state.stats.total_coins_earned.toLocaleString()],
+    ["Total Mined", fmt(state.stats.total_mined)],
+    ["Total XP", fmt(state.stats.total_xp_earned)],
+    ["Coins Earned", fmt(state.stats.total_coins_earned)],
     ["Current Level", state.level],
     ["Achievements", `${state.achievements.length} / ${ACHIEVEMENTS.length}`],
   ];
   return (
     <Panel title="STATISTICS">
-      <div className="space-y-1.5" data-testid="stats-panel">
+      <div className="space-y-1.5 mb-3" data-testid="stats-panel">
         {rows.map(([k, v]) => (
           <div key={k} className="flex justify-between border-b border-white/5 py-1">
             <span className="font-mono text-[11px] text-white/50 uppercase tracking-wider">{k}</span>
-            <span className="font-mono text-xs text-white font-bold">{v}</span>
+            <span className="font-mono text-xs text-amber-100 font-bold">{v}</span>
+          </div>
+        ))}
+      </div>
+      <p className="font-mono text-[10px] tracking-widest text-amber-200/60 mb-2">// BY RARITY</p>
+      <div className="space-y-1">
+        {RARITIES.map((r, i) => (
+          <div key={r.id} className="flex justify-between text-[11px] font-mono">
+            <span className="capitalize" style={{ color: i === 0 ? "rgba(255,255,255,0.6)" : (r.border === "rainbow" ? "#FBBF24" : r.border) }}>{r.name}</span>
+            <span className="text-white">{fmt(state.stats.rarity_mined[r.id] || 0)}</span>
           </div>
         ))}
       </div>
@@ -477,22 +636,41 @@ function StatsPanel({ state }) {
 function AchievementsPanel({ state }) {
   return (
     <Panel title="ACHIEVEMENTS">
-      <div className="space-y-1.5" data-testid="achievements-panel">
+      <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1" data-testid="achievements-panel">
         {ACHIEVEMENTS.map((a) => {
           const earned = state.achievements.includes(a.id);
           return (
-            <div
-              key={a.id}
-              className={`border p-2 ${earned ? "border-cyan-400/60 bg-cyan-400/5" : "border-white/5 opacity-50"}`}
-            >
+            <div key={a.id} className={`border p-2 ${earned ? "border-amber-300/60 bg-amber-300/[0.05]" : "border-white/5 opacity-50"}`}>
               <div className="flex justify-between items-center">
-                <p className={`font-mono text-xs uppercase tracking-wider ${earned ? "text-cyan-400" : ""}`}>{a.name}</p>
+                <p className={`font-mono text-[11px] uppercase tracking-wider ${earned ? "text-amber-300" : ""}`}>{a.name}</p>
                 <span className="font-mono text-[10px]">{earned ? "◆" : "◇"}</span>
               </div>
               <p className="font-mono text-[10px] text-white/50 mt-0.5">{a.desc}</p>
             </div>
           );
         })}
+      </div>
+    </Panel>
+  );
+}
+
+function LeaderboardPanel({ rows, me }) {
+  return (
+    <Panel title="TOP MINERS">
+      <div className="space-y-1" data-testid="leaderboard-panel">
+        {rows.length === 0 && <p className="font-mono text-[11px] text-white/40 text-center py-4">No data yet…</p>}
+        {rows.map((r, i) => (
+          <div key={i} className={`flex items-center justify-between px-2 py-1.5 border ${r.username === me.username ? "border-amber-300/50 bg-amber-300/5" : "border-white/5"}`}>
+            <div className="flex items-center gap-2">
+              <span className="font-display font-black text-amber-300 w-6 text-right">{i + 1}</span>
+              <span className="font-mono text-xs uppercase">{r.username}</span>
+            </div>
+            <div className="text-right font-mono text-[10px]">
+              <p className="text-amber-100">LV {r.level}</p>
+              <p className="text-white/50">{fmt(r.xp)} XP</p>
+            </div>
+          </div>
+        ))}
       </div>
     </Panel>
   );

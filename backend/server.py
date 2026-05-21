@@ -75,9 +75,18 @@ class AuthResp(BaseModel):
     token: str
     user: dict
 
-DEFAULT_INVENTORY = {"coal": 0, "copper": 0, "iron": 0, "gold": 0, "ruby": 0, "emerald": 0, "diamond": 0, "voidstone": 0}
-DEFAULT_UPGRADES = {"pickaxe": 0, "haste": 0, "fortune": 0}
-DEFAULT_STATS = {"total_mined": 0, "total_xp_earned": 0, "total_coins_earned": 0, "play_seconds": 0, "sessions": 0}
+MINERAL_KEYS = ["coal", "copper", "iron", "silver", "gold", "ruby", "emerald", "diamond", "mythril", "voidstone"]
+RARITY_KEYS = ["common", "uncommon", "rare", "epic", "legendary", "mythic", "heroic", "divine", "ultimate"]
+DEFAULT_INVENTORY = {k: 0 for k in MINERAL_KEYS}
+DEFAULT_PROGRESS = {k: 0 for k in MINERAL_KEYS}
+DEFAULT_AUTOMINE = {k: 0 for k in MINERAL_KEYS}
+DEFAULT_RARITY_MINED = {k: 0 for k in RARITY_KEYS}
+DEFAULT_STATS = {
+    "total_mined": 0,
+    "total_xp_earned": 0,
+    "total_coins_earned": 0,
+    "rarity_mined": dict(DEFAULT_RARITY_MINED),
+}
 
 def new_game_state(user_id: str) -> dict:
     return {
@@ -86,8 +95,9 @@ def new_game_state(user_id: str) -> dict:
         "xp": 0,
         "coins": 0,
         "inventory": dict(DEFAULT_INVENTORY),
-        "upgrades": dict(DEFAULT_UPGRADES),
-        "stats": dict(DEFAULT_STATS),
+        "mineral_progress": dict(DEFAULT_PROGRESS),
+        "automine": dict(DEFAULT_AUTOMINE),
+        "stats": {**DEFAULT_STATS, "rarity_mined": dict(DEFAULT_RARITY_MINED)},
         "achievements": [],
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -97,9 +107,10 @@ class GameStateIn(BaseModel):
     xp: int
     coins: int
     inventory: Dict[str, int]
-    upgrades: Dict[str, int]
-    stats: Dict[str, int]
+    stats: dict
     achievements: List[str]
+    mineral_progress: Dict[str, int] = {}
+    automine: Dict[str, int] = {}
 
 # ----------------- Auth Routes -----------------
 @api_router.post("/auth/register", response_model=AuthResp)

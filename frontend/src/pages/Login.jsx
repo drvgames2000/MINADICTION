@@ -34,7 +34,7 @@ export default function Login() {
         data-testid="login-form"
       >
         <div className="space-y-2">
-          <p className="text-xs tracking-[0.4em] text-cyan-400 font-mono">// ACCESS TERMINAL</p>
+          <p className="text-xs tracking-[0.4em] text-amber-300 font-mono">// ACCESS TERMINAL</p>
           <h1 className="font-display text-4xl font-black text-white">RE-ENTER<br/>THE MINE</h1>
         </div>
         <div className="space-y-3">
@@ -45,7 +45,7 @@ export default function Login() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-amber-300"
               data-testid="login-email"
             />
           </div>
@@ -56,7 +56,7 @@ export default function Login() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-amber-300"
               data-testid="login-password"
             />
           </div>
@@ -64,14 +64,14 @@ export default function Login() {
         <button
           type="submit"
           disabled={busy}
-          className="w-full py-3 bg-cyan-400 text-black font-display font-bold uppercase tracking-widest hover:bg-cyan-300 transition-colors disabled:opacity-50"
+          className="w-full py-3 bg-amber-300 text-black font-display font-bold uppercase tracking-widest hover:bg-amber-200 transition-colors disabled:opacity-50"
           data-testid="login-submit"
         >
           {busy ? "Connecting…" : "Descend"}
         </button>
         <p className="text-center text-sm text-white/60 font-mono">
           New miner?{" "}
-          <Link to="/register" className="text-cyan-400 hover:underline" data-testid="login-register-link">Register here</Link>
+          <Link to="/register" className="text-amber-300 hover:underline" data-testid="login-register-link">Register here</Link>
         </p>
       </form>
     </div>
