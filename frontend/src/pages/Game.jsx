@@ -506,7 +506,7 @@ export default function Game() {
                     <Tip
                       key={key}
                       placement="right"
-                      followCursorY
+                      followCursor
                       content={
                         <>
                           <strong>{m.name}</strong>
