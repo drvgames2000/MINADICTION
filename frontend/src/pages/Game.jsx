@@ -821,7 +821,7 @@ function SellRow({ mineralKey, mineral, count, rarity, priceMult = 1, reserved =
           onClick={() => onSell(mineralKey, validQty)}
           disabled={validQty === 0 || locked}
           className="px-2 py-1 border border-amber-300/50 bg-amber-300/10 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/10 disabled:hover:text-white font-mono text-[10px] tracking-widest"
-          data-testid={`sell-${mineralKey}`}}
+          data-testid={`sell-${mineralKey}`}
         >
           SELL +{fmt(earned)}
         </button>
@@ -1105,10 +1105,10 @@ function WikiaPanel() {
 
 
 // ---------------- RELICS (craftable permanent boosters) ----------------
-function RelicsPanel({ state, onCraft }) {
+function RelicsPanel({ state, onCraft, onTogglePin }) {
   return (
     <Panel title="RELICS">
-      <p className="font-mono text-[10px] text-white/40 mb-3">Forge artefacts from minerals. Permanent passive bonuses.</p>
+      <p className="font-mono text-[10px] text-white/40 mb-3">Forge artefacts from minerals. Permanent passive bonuses. Pin one to reserve its next-level cost from selling.</p>
       <div className="space-y-3" data-testid="relics-panel">
         {RELIC_KEYS.map((rid) => {
           const cfg = RELICS[rid];
@@ -1121,14 +1121,41 @@ function RelicsPanel({ state, onCraft }) {
           const curMult = Math.pow(cfg.effectPerLevel, lvl);
           const nextMult = Math.pow(cfg.effectPerLevel, nextLvl);
           const targetName = MINERALS[cfg.targetMineral].name;
+          const pinned = state.pinned_relic === rid;
+          const otherPinned = state.pinned_relic && !pinned;
           return (
-            <div key={rid} className="border border-amber-300/20 bg-black/40 p-3 space-y-2" data-testid={`relic-${rid}`}>
+            <div key={rid} className={`border bg-black/40 p-3 space-y-2 ${pinned ? "border-amber-300/80 ring-1 ring-amber-300/40" : "border-amber-300/20"}`} data-testid={`relic-${rid}`}>
               <div className="flex gap-3 items-start">
                 <div className="shrink-0 w-20 h-20 flex items-center justify-center border border-amber-300/20 bg-black/50">
                   <RelicArt relicId={rid} locked={!unlocked} size={72} />
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5">
-                  <p className="font-display font-black text-amber-200 text-sm tracking-wide">{cfg.name}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-display font-black text-amber-200 text-sm tracking-wide truncate">{cfg.name}</p>
+                    {!maxed && (
+                      <button
+                        onClick={() => onTogglePin(rid)}
+                        disabled={otherPinned}
+                        title={
+                          pinned
+                            ? "Pinned — minerals needed for next level are reserved from selling. Click to unpin."
+                            : otherPinned
+                              ? "Unpin the other relic first"
+                              : "Pin — reserve next-level cost from selling"
+                        }
+                        className={`shrink-0 px-1.5 py-0.5 border font-mono text-[10px] leading-none transition-colors ${
+                          pinned
+                            ? "border-amber-300 bg-amber-300 text-black"
+                            : otherPinned
+                              ? "border-white/10 text-white/20"
+                              : "border-amber-300/40 text-amber-200 hover:bg-amber-300 hover:text-black"
+                        }`}
+                        data-testid={`pin-${rid}`}
+                      >
+                        {pinned ? "📌 PINNED" : "📌 PIN"}
+                      </button>
+                    )}
+                  </div>
                   <p className="font-mono text-[10px] text-amber-300">{unlocked ? `LV ${lvl}/${cfg.maxLevel}` : "LOCKED"}</p>
                   <p className="font-mono text-[9.5px] text-white/55 leading-snug">{cfg.desc}</p>
                   {unlocked && (

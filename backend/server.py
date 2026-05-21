@@ -101,6 +101,8 @@ def new_game_state(user_id: str) -> dict:
         "automine": dict(DEFAULT_AUTOMINE),
         "upgrades": dict(DEFAULT_UPGRADES),
         "relics": dict(DEFAULT_RELICS),
+        "pinned_relic": None,
+        "sell_locks": {},
         "stats": {**DEFAULT_STATS, "rarity_mined": dict(DEFAULT_RARITY_MINED)},
         "achievements": [],
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -117,6 +119,8 @@ class GameStateIn(BaseModel):
     automine: Dict[str, int] = {}
     upgrades: Dict[str, int] = {}
     relics: Dict[str, int] = {}
+    pinned_relic: Optional[str] = None
+    sell_locks: Dict[str, bool] = {}
 
 # ----------------- Auth Routes -----------------
 @api_router.post("/auth/register", response_model=AuthResp)
