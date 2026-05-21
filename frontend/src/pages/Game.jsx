@@ -6,7 +6,7 @@ import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
   SHOP_UPGRADES, SHOP_UPGRADE_KEYS,
-  RELICS, RELIC_KEYS, relicSellMultiplier, computeSellPrice,
+  RELICS, RELIC_KEYS, relicSellMultiplier, computeSellPrice, reservedFor, sellableAmount,
   ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, nextMilestoneInfo,
   xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
 } from "../lib/gameConfig";
@@ -41,6 +41,8 @@ function ensureFields(state) {
     automine: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.automine || {}) },
     upgrades: cleanUpgrades,
     relics: { super_coal_pickaxe: 0, ...(state.relics || {}) },
+    pinned_relic: state.pinned_relic || null,
+    sell_locks: { ...(state.sell_locks || {}) },
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -334,15 +336,22 @@ export default function Game() {
 
   const sellQty = (key, qty) => {
     setState((prev) => {
-      const have = prev.inventory[key] || 0;
-      const sellN = Math.min(qty, have);
-      if (sellN <= 0) return prev;
+      const maxSellable = sellableAmount(prev, key);
+      if (prev.sell_locks?.[key]) { toast.error(`${MINERALS[key].name} is locked`); return prev; }
+      const sellN = Math.min(qty, maxSellable);
+      if (sellN <= 0) {
+        const reserved = reservedFor(prev, key);
+        if (reserved > 0 && (prev.inventory[key] || 0) <= reserved) {
+          toast.error(`Reserved for relic crafting`);
+        }
+        return prev;
+      }
       const earned = computeSellPrice(prev, key, sellN);
       toast.success(`Sold ${fmt(sellN)} × ${MINERALS[key].name}`, { description: `+${fmt(earned)} coins` });
       return {
         ...prev,
         coins: prev.coins + earned,
-        inventory: { ...prev.inventory, [key]: have - sellN },
+        inventory: { ...prev.inventory, [key]: (prev.inventory[key] || 0) - sellN },
         stats: { ...prev.stats, total_coins_earned: prev.stats.total_coins_earned + earned },
       };
     });
@@ -353,16 +362,19 @@ export default function Game() {
       let total = 0;
       const newInv = { ...prev.inventory };
       for (const key of MINERAL_ORDER) {
+        if (prev.sell_locks?.[key]) continue;
+        const reserve = reservedFor(prev, key);
         const have = newInv[key] || 0;
-        if (have <= 0) continue;
-        total += computeSellPrice(prev, key, have);
-        newInv[key] = 0;
+        const sellable = Math.max(0, have - reserve);
+        if (sellable <= 0) continue;
+        total += computeSellPrice(prev, key, sellable);
+        newInv[key] = have - sellable;
       }
       if (total <= 0) {
-        toast.error("Nothing to sell");
+        toast.error("Nothing sellable (check locks / reserved)");
         return prev;
       }
-      toast.success(`Sold everything`, { description: `+${fmt(total)} coins` });
+      toast.success(`Sold everything sellable`, { description: `+${fmt(total)} coins` });
       return {
         ...prev,
         coins: prev.coins + total,
@@ -371,6 +383,14 @@ export default function Game() {
       };
     });
   }, []);
+
+  const togglePin = (rid) => {
+    setState((prev) => ({ ...prev, pinned_relic: prev.pinned_relic === rid ? null : rid }));
+  };
+
+  const toggleLock = (key) => {
+    setState((prev) => ({ ...prev, sell_locks: { ...prev.sell_locks, [key]: !prev.sell_locks?.[key] } }));
+  };
 
   const craftRelic = (rid) => {
     setState((prev) => {
@@ -680,11 +700,11 @@ export default function Game() {
             ))}
           </div>
 
-          {tab === "sell" && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} />}
+          {tab === "sell" && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} onToggleLock={toggleLock} />}
           {tab === "shop" && <UpgradeShopPanel state={state} onBuy={buyUpgrade} />}
           {tab === "auto" && <AutoMinePanel state={state} onBuy={buyAutomine} />}
           {tab === "hitos" && <HitosPanel state={state} />}
-          {tab === "relics" && <RelicsPanel state={state} onCraft={craftRelic} />}
+          {tab === "relics" && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
           {tab === "stats" && <StatsPanel state={state} />}
           {tab === "awards" && <AchievementsPanel state={state} />}
           {tab === "wikia" && <WikiaPanel />}
@@ -707,8 +727,12 @@ function Panel({ title, children }) {
   );
 }
 
-function SellPanel({ state, onSell, onSellAll }) {
-  const totalValue = MINERAL_ORDER.reduce((acc, k) => acc + computeSellPrice(state, k, state.inventory[k] || 0), 0);
+function SellPanel({ state, onSell, onSellAll, onToggleLock }) {
+  const totalValue = MINERAL_ORDER.reduce((acc, k) => {
+    if (state.sell_locks?.[k]) return acc;
+    const sellable = sellableAmount(state, k);
+    return acc + computeSellPrice(state, k, sellable);
+  }, 0);
   return (
     <Panel title="MARKET">
       <button
@@ -719,7 +743,7 @@ function SellPanel({ state, onSell, onSellAll }) {
       >
         SELL ALL · +{fmt(totalValue)}
       </button>
-      <p className="font-mono text-[10px] text-white/40 mb-2">Or sell individual minerals (MAX by default).</p>
+      <p className="font-mono text-[10px] text-white/40 mb-2">Padlock blocks a mineral from selling.</p>
       <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
         {MINERAL_ORDER.map((key) => {
           const milestone = unlockedMilestones(state.mineral_progress[key] || 0);
@@ -731,7 +755,10 @@ function SellPanel({ state, onSell, onSellAll }) {
               count={state.inventory[key] || 0}
               rarity={milestone > 0 ? RARITIES[milestone].id : "common"}
               priceMult={relicSellMultiplier(state, key)}
+              reserved={reservedFor(state, key)}
+              locked={!!state.sell_locks?.[key]}
               onSell={onSell}
+              onToggleLock={onToggleLock}
             />
           );
         })}
@@ -740,40 +767,49 @@ function SellPanel({ state, onSell, onSellAll }) {
   );
 }
 
-function SellRow({ mineralKey, mineral, count, rarity, priceMult = 1, onSell }) {
+function SellRow({ mineralKey, mineral, count, rarity, priceMult = 1, reserved = 0, locked = false, onSell, onToggleLock }) {
+  const effectiveCount = Math.max(0, count - reserved);
   const [maxMode, setMaxMode] = useState(true);
-  const [qty, setQty] = useState(count);
+  const [qty, setQty] = useState(effectiveCount);
   useEffect(() => {
-    if (maxMode) setQty(count);
-    else if (qty > count) setQty(count || 0);
-  }, [count, maxMode, qty]);
-  const validQty = Math.max(0, Math.min(qty, count));
-  // Apply truncation-then-half-up rounding identical to computeSellPrice
+    if (maxMode) setQty(effectiveCount);
+    else if (qty > effectiveCount) setQty(effectiveCount || 0);
+  }, [effectiveCount, maxMode, qty]);
+  const validQty = Math.max(0, Math.min(qty, effectiveCount));
   const rawEarned = mineral.sell * validQty * priceMult;
   const earned = validQty > 0 ? Math.round(Math.floor(rawEarned * 10 + 1e-9) / 10) : 0;
   const unitDisplay = priceMult !== 1 ? `${mineral.sell}×${priceMult.toFixed(2).replace(/\.?0+$/, "")}` : mineral.sell;
   return (
-    <div className="border border-white/5 p-2 space-y-1.5">
+    <div className={`border p-2 space-y-1.5 ${locked ? "border-rose-500/40 bg-rose-500/[0.04]" : "border-white/5"}`}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
+          <button
+            onClick={() => onToggleLock(mineralKey)}
+            className={`text-base leading-none px-1 ${locked ? "text-rose-400 hover:text-rose-300" : "text-emerald-300 hover:text-emerald-200"}`}
+            title={locked ? "Locked — click to unlock" : "Unlocked — click to lock"}
+            data-testid={`lock-${mineralKey}`}
+          >
+            {locked ? "🔒" : "🔓"}
+          </button>
           <MineralIcon mineral={mineralKey} size={18} rarity={rarity} />
           <p className="font-mono text-xs uppercase truncate">{mineral.name}</p>
         </div>
-        <p className="font-mono text-[10px] text-white/40">{unitDisplay}/u · {fmt(count)}</p>
+        <p className="font-mono text-[10px] text-white/40">{unitDisplay}/u · {fmt(count)}{reserved > 0 ? ` (−${fmt(reserved)})` : ""}</p>
       </div>
       <div className="flex gap-1">
         <input
           type="number"
           min={0}
-          max={count}
+          max={effectiveCount}
           value={qty}
           onChange={(e) => { setMaxMode(false); setQty(Math.max(0, parseInt(e.target.value) || 0)); }}
-          className="flex-1 min-w-0 px-2 py-1 bg-black/60 border border-white/10 font-mono text-xs text-white focus:outline-none focus:border-amber-300"
+          disabled={locked}
+          className="flex-1 min-w-0 px-2 py-1 bg-black/60 border border-white/10 font-mono text-xs text-white focus:outline-none focus:border-amber-300 disabled:opacity-30"
           data-testid={`sell-qty-${mineralKey}`}
         />
         <button
-          onClick={() => { setMaxMode(true); setQty(count); }}
-          disabled={count === 0}
+          onClick={() => { setMaxMode(true); setQty(effectiveCount); }}
+          disabled={effectiveCount === 0 || locked}
           className={`px-2 py-1 border font-mono text-[10px] disabled:opacity-30 ${
             maxMode ? "border-amber-300 bg-amber-300/20 text-amber-200" : "border-white/10 hover:border-amber-300"
           }`}
@@ -783,9 +819,9 @@ function SellRow({ mineralKey, mineral, count, rarity, priceMult = 1, onSell }) 
         </button>
         <button
           onClick={() => onSell(mineralKey, validQty)}
-          disabled={validQty === 0}
+          disabled={validQty === 0 || locked}
           className="px-2 py-1 border border-amber-300/50 bg-amber-300/10 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/10 disabled:hover:text-white font-mono text-[10px] tracking-widest"
-          data-testid={`sell-${mineralKey}`}
+          data-testid={`sell-${mineralKey}`}}
         >
           SELL +{fmt(earned)}
         </button>

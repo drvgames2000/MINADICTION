@@ -249,6 +249,26 @@ export function computeSellPrice(state, mineralKey, qty) {
   return applySellRounding(m.sell * qty * mult);
 }
 
+// Returns the reserved amount for a mineral due to the pinned relic (cost of its next level)
+export function reservedFor(state, mineralKey) {
+  const rid = state?.pinned_relic;
+  if (!rid) return 0;
+  const cfg = RELICS[rid];
+  if (!cfg) return 0;
+  const cur = state.relics?.[rid] || 0;
+  if (cur >= cfg.maxLevel) return 0;
+  const cost = cfg.cost(cur + 1);
+  return cost[mineralKey] || 0;
+}
+
+// Returns the maximum amount of this mineral the player is allowed to sell right now
+// (factoring in sell-lock and pinned-relic reservation).
+export function sellableAmount(state, mineralKey) {
+  if (state?.sell_locks?.[mineralKey]) return 0;
+  const have = state.inventory?.[mineralKey] || 0;
+  return Math.max(0, have - reservedFor(state, mineralKey));
+}
+
 // ---------- ACHIEVEMENTS ----------
 export const ACHIEVEMENTS = [
   { id: "first_mine",      name: "First Strike",      desc: "Mine your first mineral",      check: (s) => s.stats.total_mined >= 1 },
