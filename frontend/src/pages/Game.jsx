@@ -431,7 +431,7 @@ export default function Game() {
                       } transition-colors cursor-help`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <MineralIcon mineral={key} size={20} />
+                        <MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
                         <div className="min-w-0">
                           <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
                           {milestone > 0 && (
@@ -547,7 +547,7 @@ function ShopPanel({ state, onSell }) {
   );
 }
 
-function SellRow({ mineralKey, mineral, count, onSell }) {
+function SellRow({ mineralKey, mineral, count, rarity, onSell }) {
   const [qty, setQty] = useState(1);
   useEffect(() => { if (qty > count) setQty(count || 0); }, [count, qty]);
   const validQty = Math.max(0, Math.min(qty, count));
@@ -556,7 +556,7 @@ function SellRow({ mineralKey, mineral, count, onSell }) {
     <div className="border border-white/5 p-2 space-y-1.5">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
-          <MineralIcon mineral={mineralKey} size={18} />
+          <MineralIcon mineral={mineralKey} size={18} rarity={rarity} />
           <p className="font-mono text-xs uppercase truncate">{mineral.name}</p>
         </div>
         <p className="font-mono text-[10px] text-white/40">{mineral.sell}/u · {fmt(count)}</p>
@@ -608,17 +608,19 @@ function AutoMinePanel({ state, onBuy }) {
     <Panel title="AUTO-MINE">
       <p className="font-mono text-[10px] text-white/40 mb-2">Auto-mines this resource on the grid.</p>
       <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1" data-testid="automine-panel">
-        {Object.entries(MINERALS).map(([key, m]) => {
+        {MINERAL_ORDER.map((key) => {
+          const m = MINERALS[key];
           const lvl = state.automine[key] || 0;
           const maxed = lvl >= AUTOMINE_MAX_LEVEL;
           const cfg = maxed ? AUTOMINE_LEVELS[AUTOMINE_LEVELS.length - 1] : AUTOMINE_LEVELS[lvl];
           const nextCost = maxed ? 0 : cfg.cost;
           const cap = RARITIES[cfg.maxRarityIdx];
+          const milestone = unlockedMilestones(state.mineral_progress[key] || 0);
           return (
             <div key={key} className="border border-white/10 p-2 space-y-1">
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
-                  <MineralIcon mineral={key} size={18} />
+                  <MineralIcon mineral={key} size={18} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
                   <p className="font-mono text-[11px] uppercase tracking-wider">{m.name}</p>
                 </div>
                 <p className="font-mono text-[10px] text-amber-300">LV {lvl}/{AUTOMINE_MAX_LEVEL}</p>
