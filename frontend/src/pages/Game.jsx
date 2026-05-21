@@ -416,7 +416,11 @@ export default function Game() {
 
       {/* Bottom-center info panel (triggered by clicking XP bar or inventory mineral) */}
       {infoPanel && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 info-panel" data-testid="info-panel">
+        <div
+          className="info-panel z-50"
+          style={{ position: "fixed", left: "50%", bottom: "1.5rem", top: "auto", transform: "translateX(-50%)" }}
+          data-testid="info-panel"
+        >
           <div className="flex items-center justify-between px-4 py-2 border-b border-amber-300/30 bg-amber-300/[0.06]">
             <p className="font-display text-sm font-black text-amber-200 tracking-widest">{infoPanel.title}</p>
             <button
