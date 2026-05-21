@@ -115,7 +115,7 @@ export const AUTOMINE_LEVELS = [
   { lvl: 3,  cost: 10_000_000,     interval: 8000,  maxRarityIdx: 2 }, // up to rare
   { lvl: 4,  cost: 100_000_000,    interval: 7000,  maxRarityIdx: 2 },
   { lvl: 5,  cost: 1_000_000_000,  interval: 6000,  maxRarityIdx: 3 }, // up to epic
-  { lvl: 6,  cost: 1_000_000_000,  interval: 5000,  maxRarityIdx: 3 },
+  { lvl: 6,  cost: 10_000_000_000, interval: 5000,  maxRarityIdx: 3 },
   { lvl: 7,  cost: 10_000_000_000, interval: 4000,  maxRarityIdx: 4 }, // legendary
   { lvl: 8,  cost: 100_000_000_000,interval: 3000,  maxRarityIdx: 4 },
   { lvl: 9,  cost: 200_000_000_000,interval: 2000,  maxRarityIdx: 4 },
