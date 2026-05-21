@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
-  ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, xpForNext, fmt, fmtExact, fmtPct, computeProbs,
+  ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
 } from "../lib/gameConfig";
 import { playMine, playLevelUp } from "../lib/audio";
 import { MineralIcon } from "../components/MineralIcon";
@@ -19,9 +19,10 @@ const SPAWN_INTERVAL = 1000;
 function emptyGrid() { return new Array(TOTAL_CELLS).fill(null); }
 
 function ensureFields(state) {
+  const xp = state.xp || 0;
   return {
-    level: state.level || 1,
-    xp: state.xp || 0,
+    level: computeLevelFromXp(xp),
+    xp,
     coins: state.coins || 0,
     inventory: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.inventory || {}) },
     mineral_progress: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.mineral_progress || {}) },

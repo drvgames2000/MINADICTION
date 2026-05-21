@@ -39,6 +39,17 @@ export function xpForNext(level) {
   return LEVEL_THRESHOLDS[level + 1];
 }
 
+// Compute the actual level you should be at given an XP amount,
+// using the current LEVEL_THRESHOLDS. This is the source of truth —
+// any saved level field must be reconciled against it on load.
+export function computeLevelFromXp(xp) {
+  let lvl = 1;
+  for (let i = 2; i <= MAX_LEVEL; i++) {
+    if (xp >= LEVEL_THRESHOLDS[i]) lvl = i; else break;
+  }
+  return lvl;
+}
+
 // ---------- SPAWN PROBABILITIES ----------
 // L1: coal 100%
 // L2: copper 20%, coal 80%
