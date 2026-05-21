@@ -208,17 +208,38 @@ export default function Game() {
     applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);
   }, [applyMine]);
 
-  // Drag-to-mine: track whether mouse button is held
+  // Drag-to-mine: track mouse button held GLOBALLY (works even if pressed outside grid)
   const isDownRef = useRef(false);
   useEffect(() => {
+    const down = (e) => { if (e.button === 0) isDownRef.current = true; };
     const up = () => { isDownRef.current = false; };
+    window.addEventListener("mousedown", down);
     window.addEventListener("mouseup", up);
-    window.addEventListener("mouseleave", up);
+    window.addEventListener("blur", up);
     return () => {
+      window.removeEventListener("mousedown", down);
       window.removeEventListener("mouseup", up);
-      window.removeEventListener("mouseleave", up);
+      window.removeEventListener("blur", up);
     };
   }, []);
+
+  // Hit-test on grid mousemove — catches fast cursor movement that skips per-cell mouseenter
+  const onGridMouseMove = useCallback((e) => {
+    if (!isDownRef.current) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el) return;
+    const btn = el.closest('button[data-testid^="grid-cell-"]');
+    if (!btn) return;
+    const tid = btn.getAttribute("data-testid");
+    const m = tid.match(/grid-cell-(\d+)-(\d+)/);
+    if (!m) return;
+    const x = parseInt(m[1]);
+    const y = parseInt(m[2]);
+    const idx = y * GRID_SIZE + x;
+    if (!gridRef.current[idx]) return;
+    const rect = btn.getBoundingClientRect();
+    applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);
+  }, [applyMine]);
 
   // Auto-mining: one interval per mineral that has automine level > 0
   useEffect(() => {
@@ -428,7 +449,7 @@ export default function Game() {
             className="grid border border-amber-300/15 bg-black/40 p-1 aspect-square mx-auto select-none"
             style={{ gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`, maxWidth: "min(820px, 100%)" }}
             data-testid="mining-grid"
-            onMouseLeave={() => { isDownRef.current = false; }}
+            onMouseMove={onGridMouseMove}
           >
             {grid.map((cell, i) => {
               const x = i % GRID_SIZE;
@@ -439,11 +460,7 @@ export default function Game() {
                   key={i}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    isDownRef.current = true;
                     if (cell) onMineEvent(i, e);
-                  }}
-                  onMouseEnter={(e) => {
-                    if (isDownRef.current && cell) onMineEvent(i, e);
                   }}
                   className={`relative aspect-square flex items-center justify-center border border-white/[0.04] cell-dirt ${
                     cell ? "cell-active cursor-pointer" : ""
