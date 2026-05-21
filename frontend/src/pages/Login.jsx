@@ -1,0 +1,79 @@
+import { useState } from "react";
+import { Link, useNavigate, Navigate } from "react-router-dom";
+import { useAuth } from "../contexts/AuthContext";
+import { toast } from "sonner";
+
+export default function Login() {
+  const { user, login } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  if (user) return <Navigate to="/play" replace />;
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await login(email, password);
+    setBusy(false);
+    if (res.ok) {
+      toast.success("Welcome back, miner.");
+      navigate("/play");
+    } else {
+      toast.error(res.error || "Login failed");
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center auth-bg p-6">
+      <div className="absolute inset-0 bg-black/60" />
+      <form
+        onSubmit={onSubmit}
+        className="relative z-10 w-full max-w-md border border-white/10 bg-black/70 backdrop-blur-md p-10 space-y-6"
+        data-testid="login-form"
+      >
+        <div className="space-y-2">
+          <p className="text-xs tracking-[0.4em] text-cyan-400 font-mono">// ACCESS TERMINAL</p>
+          <h1 className="font-display text-4xl font-black text-white">RE-ENTER<br/>THE MINE</h1>
+        </div>
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Email</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              data-testid="login-email"
+            />
+          </div>
+          <div>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Password</label>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              data-testid="login-password"
+            />
+          </div>
+        </div>
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full py-3 bg-cyan-400 text-black font-display font-bold uppercase tracking-widest hover:bg-cyan-300 transition-colors disabled:opacity-50"
+          data-testid="login-submit"
+        >
+          {busy ? "Connecting…" : "Descend"}
+        </button>
+        <p className="text-center text-sm text-white/60 font-mono">
+          New miner?{" "}
+          <Link to="/register" className="text-cyan-400 hover:underline" data-testid="login-register-link">Register here</Link>
+        </p>
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,93 @@
+import { useState } from "react";
+import { Link, useNavigate, Navigate } from "react-router-dom";
+import { useAuth } from "../contexts/AuthContext";
+import { toast } from "sonner";
+
+export default function Register() {
+  const { user, register } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  if (user) return <Navigate to="/play" replace />;
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await register(email, password, username);
+    setBusy(false);
+    if (res.ok) {
+      toast.success("Mine claimed. Welcome.");
+      navigate("/play");
+    } else {
+      toast.error(res.error || "Registration failed");
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center auth-bg p-6">
+      <div className="absolute inset-0 bg-black/60" />
+      <form
+        onSubmit={onSubmit}
+        className="relative z-10 w-full max-w-md border border-white/10 bg-black/70 backdrop-blur-md p-10 space-y-6"
+        data-testid="register-form"
+      >
+        <div className="space-y-2">
+          <p className="text-xs tracking-[0.4em] text-cyan-400 font-mono">// NEW EXCAVATION</p>
+          <h1 className="font-display text-4xl font-black text-white">CLAIM YOUR<br/>OWN MINE</h1>
+        </div>
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Username</label>
+            <input
+              required
+              minLength={2}
+              maxLength={24}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              data-testid="register-username"
+            />
+          </div>
+          <div>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Email</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              data-testid="register-email"
+            />
+          </div>
+          <div>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Password</label>
+            <input
+              type="password"
+              required
+              minLength={4}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full mt-1 px-3 py-2 bg-black/60 border border-white/20 text-white font-mono focus:outline-none focus:border-cyan-400"
+              data-testid="register-password"
+            />
+          </div>
+        </div>
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full py-3 bg-cyan-400 text-black font-display font-bold uppercase tracking-widest hover:bg-cyan-300 transition-colors disabled:opacity-50"
+          data-testid="register-submit"
+        >
+          {busy ? "Forging…" : "Begin Excavation"}
+        </button>
+        <p className="text-center text-sm text-white/60 font-mono">
+          Already mining?{" "}
+          <Link to="/login" className="text-cyan-400 hover:underline" data-testid="register-login-link">Sign in</Link>
+        </p>
+      </form>
+    </div>
+  );
+}

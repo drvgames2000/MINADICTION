@@ -1,72 +1,198 @@
-from fastapi import FastAPI, APIRouter
 from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+import os
+import logging
+import uuid
+import jwt
+import bcrypt
+from datetime import datetime, timezone, timedelta
+from typing import Optional, Dict, List
+
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, EmailStr, Field
+
+# ----------------- DB ------------------
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
+# ----------------- App -----------------
 app = FastAPI()
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+JWT_SECRET = os.environ['JWT_SECRET']
+JWT_ALGO = "HS256"
+JWT_EXP_DAYS = 30
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+# ----------------- Helpers -----------------
+def hash_password(pwd: str) -> str:
+    return bcrypt.hashpw(pwd.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+def verify_password(plain: str, hashed: str) -> bool:
+    return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
 
-# Add your routes to the router instead of directly to app
+def create_token(user_id: str, email: str) -> str:
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "exp": datetime.now(timezone.utc) + timedelta(days=JWT_EXP_DAYS),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+async def get_current_user(request: Request) -> dict:
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    token = auth[7:]
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+    return user
+
+# ----------------- Models -----------------
+class RegisterReq(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=4)
+    username: str = Field(min_length=2, max_length=24)
+
+class LoginReq(BaseModel):
+    email: EmailStr
+    password: str
+
+class AuthResp(BaseModel):
+    token: str
+    user: dict
+
+DEFAULT_INVENTORY = {"coal": 0, "copper": 0, "iron": 0, "gold": 0, "ruby": 0, "emerald": 0, "diamond": 0, "voidstone": 0}
+DEFAULT_UPGRADES = {"pickaxe": 0, "haste": 0, "fortune": 0}
+DEFAULT_STATS = {"total_mined": 0, "total_xp_earned": 0, "total_coins_earned": 0, "play_seconds": 0, "sessions": 0}
+
+def new_game_state(user_id: str) -> dict:
+    return {
+        "user_id": user_id,
+        "level": 1,
+        "xp": 0,
+        "coins": 0,
+        "inventory": dict(DEFAULT_INVENTORY),
+        "upgrades": dict(DEFAULT_UPGRADES),
+        "stats": dict(DEFAULT_STATS),
+        "achievements": [],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+class GameStateIn(BaseModel):
+    level: int
+    xp: int
+    coins: int
+    inventory: Dict[str, int]
+    upgrades: Dict[str, int]
+    stats: Dict[str, int]
+    achievements: List[str]
+
+# ----------------- Auth Routes -----------------
+@api_router.post("/auth/register", response_model=AuthResp)
+async def register(req: RegisterReq):
+    email = req.email.lower()
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="Email already registered")
+    user_id = str(uuid.uuid4())
+    user_doc = {
+        "id": user_id,
+        "email": email,
+        "username": req.username,
+        "password_hash": hash_password(req.password),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.users.insert_one(user_doc)
+    await db.game_states.insert_one(new_game_state(user_id))
+    token = create_token(user_id, email)
+    return {"token": token, "user": {"id": user_id, "email": email, "username": req.username}}
+
+@api_router.post("/auth/login", response_model=AuthResp)
+async def login(req: LoginReq):
+    email = req.email.lower()
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(req.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    token = create_token(user["id"], email)
+    return {"token": token, "user": {"id": user["id"], "email": email, "username": user["username"]}}
+
+@api_router.get("/auth/me")
+async def me(user: dict = Depends(get_current_user)):
+    return {"id": user["id"], "email": user["email"], "username": user["username"]}
+
+# ----------------- Game Routes -----------------
+@api_router.get("/game/state")
+async def get_state(user: dict = Depends(get_current_user)):
+    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0})
+    if not state:
+        state = new_game_state(user["id"])
+        await db.game_states.insert_one(state)
+        state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0})
+    return state
+
+@api_router.put("/game/state")
+async def save_state(payload: GameStateIn, user: dict = Depends(get_current_user)):
+    update_doc = payload.model_dump()
+    update_doc["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db.game_states.update_one(
+        {"user_id": user["id"]},
+        {"$set": update_doc},
+        upsert=True,
+    )
+    return {"ok": True}
+
+@api_router.post("/game/reset")
+async def reset_state(user: dict = Depends(get_current_user)):
+    fresh = new_game_state(user["id"])
+    await db.game_states.update_one(
+        {"user_id": user["id"]},
+        {"$set": fresh},
+        upsert=True,
+    )
+    fresh.pop("_id", None)
+    return fresh
+
+@api_router.get("/leaderboard")
+async def leaderboard(limit: int = 10):
+    pipeline = [
+        {"$lookup": {"from": "users", "localField": "user_id", "foreignField": "id", "as": "user"}},
+        {"$unwind": "$user"},
+        {"$project": {"_id": 0, "username": "$user.username", "level": 1, "xp": 1, "coins": 1, "total_mined": "$stats.total_mined"}},
+        {"$sort": {"level": -1, "xp": -1}},
+        {"$limit": limit},
+    ]
+    rows = await db.game_states.aggregate(pipeline).to_list(limit)
+    return rows
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Mining Game API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+# ----------------- Startup -----------------
+@app.on_event("startup")
+async def on_startup():
+    await db.users.create_index("email", unique=True)
+    await db.users.create_index("id", unique=True)
+    await db.game_states.create_index("user_id", unique=True)
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@app.on_event("shutdown")
+async def on_shutdown():
+    client.close()
 
-# Include the router in the main app
+# ----------------- Mount -----------------
 app.include_router(api_router)
 
 app.add_middleware(
@@ -77,13 +203,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
