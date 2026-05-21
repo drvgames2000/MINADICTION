@@ -56,7 +56,8 @@ export default function Game() {
   const [grid, setGrid] = useState(emptyGrid);
   const [sparks, setSparks] = useState([]);
   const [levelUpFlash, setLevelUpFlash] = useState(null);
-  const [tab, setTab] = useState("shop");
+  const [tab, setTab] = useState("sell");
+  const [infoPanel, setInfoPanel] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
   const [rayStrikes, setRayStrikes] = useState([]); // [{id, cellIdx}]
   const stateRef = useRef(state);
