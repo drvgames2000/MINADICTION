@@ -1,23 +1,22 @@
 import { useState, useRef, useCallback } from "react";
 
-// Themed game tooltip. Uses position:fixed (computed from the trigger's
-// getBoundingClientRect) so it ESCAPES any overflow:auto/hidden container
-// (the inventory scroll panel was previously clipping tooltips).
-export function Tip({ children, content, placement = "top", className = "" }) {
+// Themed game tooltip. Position is `fixed` so it escapes overflow:auto containers.
+// followCursorY: when true, the vertical position tracks the mouse cursor.
+export function Tip({ children, content, placement = "top", className = "", followCursorY = false }) {
   const [show, setShow] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const ref = useRef(null);
 
-  const computePos = useCallback(() => {
+  const computePos = useCallback((mouseY) => {
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
     let top, left;
     if (placement === "right") {
-      top = r.top + r.height / 2;
+      top = followCursorY && mouseY != null ? mouseY : r.top + r.height / 2;
       left = r.right + 8;
     } else if (placement === "left") {
-      top = r.top + r.height / 2;
+      top = followCursorY && mouseY != null ? mouseY : r.top + r.height / 2;
       left = r.left - 8;
     } else if (placement === "bottom") {
       top = r.bottom + 8;
@@ -27,9 +26,10 @@ export function Tip({ children, content, placement = "top", className = "" }) {
       left = r.left + r.width / 2;
     }
     setPos({ top, left });
-  }, [placement]);
+  }, [placement, followCursorY]);
 
-  const onEnter = () => { computePos(); setShow(true); };
+  const onEnter = (e) => { computePos(e.clientY); setShow(true); };
+  const onMove = (e) => { if (followCursorY) computePos(e.clientY); };
   const onLeave = () => setShow(false);
 
   let transform = "translate(-50%, -100%)";
@@ -42,6 +42,7 @@ export function Tip({ children, content, placement = "top", className = "" }) {
       ref={ref}
       className={`relative inline-flex ${className}`}
       onMouseEnter={onEnter}
+      onMouseMove={onMove}
       onMouseLeave={onLeave}
     >
       {children}
