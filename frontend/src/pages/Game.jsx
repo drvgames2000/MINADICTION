@@ -95,7 +95,7 @@ export default function Game() {
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
 
-  // Spawn loop
+  // Spawn loop — keep running independently of state mutations (use ref for current state)
   useEffect(() => {
     if (!state) return;
     const id = setInterval(() => {
@@ -114,7 +114,9 @@ export default function Game() {
       });
     }, SPAWN_INTERVAL);
     return () => clearInterval(id);
-  }, [state]);
+    // Only depend on whether state has been loaded; do NOT re-run on every state mutation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state !== null]);
 
   // Apply a mine action (cell idx). spark coords optional.
   const applyMine = useCallback((idx, sparkX, sparkY, byAuto = false) => {
@@ -201,10 +203,22 @@ export default function Game() {
   }, []);
 
   // Click-mine handler (capture coords synchronously)
-  const onMine = useCallback((idx, evt) => {
+  const onMineEvent = useCallback((idx, evt) => {
     const rect = evt.currentTarget.getBoundingClientRect();
     applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);
   }, [applyMine]);
+
+  // Drag-to-mine: track whether mouse button is held
+  const isDownRef = useRef(false);
+  useEffect(() => {
+    const up = () => { isDownRef.current = false; };
+    window.addEventListener("mouseup", up);
+    window.addEventListener("mouseleave", up);
+    return () => {
+      window.removeEventListener("mouseup", up);
+      window.removeEventListener("mouseleave", up);
+    };
+  }, []);
 
   // Auto-mining: one interval per mineral that has automine level > 0
   useEffect(() => {
@@ -410,16 +424,11 @@ export default function Game() {
 
         {/* CENTER GRID */}
         <main className="space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="font-mono text-xs tracking-[0.3em] text-amber-300/60">// MINING_GRID_{GRID_SIZE}×{GRID_SIZE}</p>
-            <p className="font-mono text-xs tracking-widest text-white/40">
-              SPAWN <span className="text-amber-300">{SPAWN_INTERVAL}ms</span>
-            </p>
-          </div>
           <div
-            className="grid border border-amber-300/15 bg-black/40 p-1 aspect-square mx-auto"
+            className="grid border border-amber-300/15 bg-black/40 p-1 aspect-square mx-auto select-none"
             style={{ gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`, maxWidth: "min(820px, 100%)" }}
             data-testid="mining-grid"
+            onMouseLeave={() => { isDownRef.current = false; }}
           >
             {grid.map((cell, i) => {
               const x = i % GRID_SIZE;
@@ -428,15 +437,22 @@ export default function Game() {
               return (
                 <button
                   key={i}
-                  onClick={cell ? (e) => onMine(i, e) : undefined}
-                  className={`relative aspect-square flex items-center justify-center border border-white/[0.04] ${
-                    cell ? "cell-active cursor-pointer" : "hover:bg-amber-300/[0.04]"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    isDownRef.current = true;
+                    if (cell) onMineEvent(i, e);
+                  }}
+                  onMouseEnter={(e) => {
+                    if (isDownRef.current && cell) onMineEvent(i, e);
+                  }}
+                  className={`relative aspect-square flex items-center justify-center border border-white/[0.04] cell-dirt ${
+                    cell ? "cell-active cursor-pointer" : ""
                   }`}
                   data-testid={`grid-cell-${x}-${y}`}
                 >
                   {cell && (
                     <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
-                      <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.floor(Math.min(820 / GRID_SIZE, 44) * 0.78)} />
+                      <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.floor(Math.min(820 / GRID_SIZE, 50) * 0.62)} />
                       <SpawnFlourish rarity={cell.rarity} />
                       {state.automine[cell.mineral] > 0 && <span className="automine-dot" />}
                     </div>
