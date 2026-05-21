@@ -1,0 +1,104 @@
+{
+  "theme": "dark",
+  "archetype": "Archetype 5 (Jewel & Luxury) + Archetype 7 (Electric & Neon)",
+  "emotional_tone": "Cinematic, tactical, kinetic, deeply immersive underground mining.",
+  "typography": {
+    "headings": {
+      "font": "Unbounded",
+      "weights": [400, 700, 900],
+      "usage": "Use for Level displays, Game Title, Major Stats, and CTA text.",
+      "import": "@import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;700;900&display=swap');"
+    },
+    "body": {
+      "font": "JetBrains Mono",
+      "weights": [400, 700],
+      "usage": "Use for all inventory counts, logs, UI labels, buttons, and HUD metrics.",
+      "import": "@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');"
+    }
+  },
+  "colors": {
+    "backgrounds": {
+      "app_base": "#0A0A0B",
+      "hud_panel": "rgba(18, 18, 22, 0.75)",
+      "grid_cell": "rgba(0, 0, 0, 0.5)",
+      "cell_hover": "rgba(255, 255, 255, 0.1)"
+    },
+    "borders": {
+      "panel": "rgba(255, 255, 255, 0.1)",
+      "cell": "rgba(255, 255, 255, 0.05)",
+      "highlight": "rgba(0, 255, 255, 0.4)"
+    },
+    "text": {
+      "primary": "#FFFFFF",
+      "muted": "#8A8A93",
+      "neon_accent": "#00FFFF"
+    },
+    "minerals": {
+      "coal": { "color": "#4A4A55", "glow": "none", "shape": "square" },
+      "copper": { "color": "#D97742", "glow": "none", "shape": "triangle" },
+      "iron": { "color": "#E5E7EB", "glow": "none", "shape": "hexagon" },
+      "gold": { "color": "#FBBF24", "glow": "0 0 10px rgba(251, 191, 36, 0.5)", "shape": "diamond" },
+      "ruby": { "color": "#F43F5E", "glow": "0 0 15px rgba(244, 63, 94, 0.6)", "shape": "octagon" },
+      "emerald": { "color": "#10B981", "glow": "0 0 20px rgba(16, 185, 129, 0.7)", "shape": "hexagon" },
+      "diamond": { "color": "#06B6D4", "glow": "0 0 25px rgba(6, 182, 212, 0.8)", "shape": "diamond" },
+      "voidstone": { "color": "#D946EF", "glow": "0 0 30px rgba(217, 70, 239, 0.9)", "shape": "star" }
+    }
+  },
+  "layout": {
+    "strategy": "The 'Control Room' Grid - High density, zero wasted space. Every panel must have a 1px solid border and backdrop-blur.",
+    "hud_structure": "A central column containing the 20x20 grid. A left sidebar for Player Stats, XP Bar, and Inventory. A right sidebar for the Shop, Upgrades, and Achievements.",
+    "game_grid": "Must be exactly 20x20. Use CSS grid `grid-template-columns: repeat(20, minmax(0, 1fr))`. Limit max width so cells remain square."
+  },
+  "game_mechanics": {
+    "spawn_rate": "1 per second (1000ms interval). Interval should decrease with 'Haste' upgrades.",
+    "levels": [
+      { "level": 1, "xp_req": 0, "unlocks": "coal", "xp_val": 1 },
+      { "level": 2, "xp_req": 10, "unlocks": "copper", "xp_val": 3 },
+      { "level": 3, "xp_req": 50, "unlocks": "iron", "xp_val": 5 },
+      { "level": 4, "xp_req": 200, "unlocks": "gold", "xp_val": 10 },
+      { "level": 5, "xp_req": 500, "unlocks": "ruby", "xp_val": 20 },
+      { "level": 6, "xp_req": 1500, "unlocks": "emerald", "xp_val": 50 },
+      { "level": 7, "xp_req": 5000, "unlocks": "diamond", "xp_val": 100 },
+      { "level": 8, "xp_req": 15000, "unlocks": "voidstone", "xp_val": 250 }
+    ],
+    "upgrades": [
+      { "id": "pickaxe", "name": "Titanium Pickaxe", "effect": "Multiplies XP gained per block" },
+      { "id": "haste", "name": "Overclock Drill", "effect": "Reduces spawn timer by 50ms" },
+      { "id": "fortune", "name": "Deep Scanner", "effect": "Increases rare mineral spawn probability" }
+    ]
+  },
+  "motion_and_interactions": {
+    "mining_action": "On click, mineral vanishes instantly. Spawn a particle effect (using absolute positioned divs scaling down and fading out). Play a 1s mining sound effect.",
+    "spawning": "Minerals scale-in from 0 to 1 with a spring transition to feel weighty.",
+    "level_up": "Screen flash (`bg-white/20` overlay fade). Huge typographic 'LEVEL UP' announcement dropping from top."
+  },
+  "components": {
+    "hud_panels": "Do not use generic Shadcn cards. Build custom pure HTML/Tailwind divs with `border border-white/10 bg-black/40 backdrop-blur-md rounded-none`. Add subtle scanline overlays if possible.",
+    "buttons": "Square edges, neon hover states (`hover:shadow-[0_0_10px_#00FFFF]`), uppercase tracking-widest text.",
+    "minerals": "Use SVG shapes (rect, polygon, circle) scaled to 70% of the grid cell. Apply the respective glow via CSS drop-shadow filter.",
+    "testing_attributes": "CRITICAL: Every clickable cell MUST have `data-testid=\"grid-cell-{x}-{y}\"`. Upgrade buttons must have `data-testid=\"upgrade-{id}-btn\"`. Login inputs must have `data-testid=\"login-email\"`, etc."
+  },
+  "images": {
+    "login_background": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/1601f14c-4437-425a-b9a8-38c2319af90d/images/39f19cad0c1acbc58834dff58b93b32dbf9f8c31cb5ba7b3c1d87510cab3671e.png",
+      "description": "Cinematic deep dark cavern with glowing crystals. Use as full cover background for Login/Signup screens."
+    },
+    "game_background": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/1601f14c-4437-425a-b9a8-38c2319af90d/images/07d0ac68db0ff257b1ebfbf3c7305fe5c1fa26cc6fa5fe996b7926007e9f84bb.png",
+      "description": "Dark obsidian stone texture. Use as a fixed background for the main game screen, with HUD layered on top."
+    },
+    "logo": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/1601f14c-4437-425a-b9a8-38c2319af90d/images/4030f86bbb42fc3645328ef28b49d58774e96120fb378ef859eaac7ae405ddb8.png",
+      "description": "Geometric pickaxe logo. Use in the header and auth screens."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Build a robust React state management system for the 20x20 grid (400 items). Avoid deep re-renders on every second tick by keeping the grid cell state localized or optimized.",
+    "Implement Web Audio API or standard `<audio>` elements for mining sounds.",
+    "Particle sparks: On cell click, calculate coordinates and render floating `div`s via Framer Motion that translate outward and opacity fade to 0.",
+    "Implement the Shop feature allowing users to sell stored minerals for Coins.",
+    "Persist all user data (level, xp, inventory counts, coins, upgrades) to MongoDB. Setup standard JWT auth endpoints.",
+    "Apply E1 design principles: No rounded corners on main HUD elements. Contrast is key. Use the provided Unbounded font for headings and JetBrains Mono for data.",
+    "Ensure the layout is highly responsive. The 20x20 grid may need transform scaling on small mobile screens to fit without scroll."
+  ]
+}
