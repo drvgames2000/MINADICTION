@@ -1,51 +1,44 @@
-# Mining Game — PRD
+# MINADICTION — PRD
 
 ## Original Problem Statement (es)
-Juego de minería 2D. Tablero cuadriculado donde cada segundo aparece un mineral; al tocarlo se mina al instante y suma a una mochila infinita. XP por mineral, subir de nivel desbloquea minerales más raros. Comenzando con carbón → cobre → hierro → ...
+Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para minar, 12 minerales progresivos, cuentas de usuario (MongoDB+JWT), mejoras (spawn speed, fortune, magic mine), tienda, estadísticas, hitos por mineral y reliquias.
 
-## User Choices
-- Persistencia: MongoDB con cuentas de usuario (JWT).
-- Estética: creativa, **luminosa con joyas, toque "avaricioso"** (gold/amber tones).
-- Extras: tienda, mejoras (auto-mining), estadísticas, logros, leaderboard.
-- 10 minerales (8 → 10 niveles): coal, copper, iron, silver, gold, ruby, emerald, diamond, mythril, voidstone.
-- Sonido procedural (Web Audio) ~1s por mineral + chispas de partículas en cell-click.
-- Tablero 15×15.
+## Implemented (cumulative)
+- ✅ JWT auth (email+password+username), bcrypt, MongoDB user store.
+- ✅ Game state CRUD (GET/PUT/reset), auto-save ~5s + on unload.
+- ✅ 15×15 grid, drag-to-mine via global mousemove + elementFromPoint.
+- ✅ 12 minerals with custom SVGs and progressive level unlocks.
+- ✅ Dynamic XP thresholds, 100 max level.
+- ✅ 9 rarities, per-mineral milestone system, rarity visuals.
+- ✅ Auto-mining (unlocks at 100K XP), 10 levels per mineral.
+- ✅ Shop upgrades: spawn_speed, fortune, magic_mine.
+- ✅ Custom info panel (bottom-centered, click-to-open, click-outside or × to close).
+- ✅ Market: per-mineral quantity + MAX toggle + Sell All button.
+- ✅ Hitos (milestones), Stats, Awards, Wikia, Leaderboard tabs.
+- ✅ **Relics system** — "Super Coal Pickaxe": multi-mineral cost cascading (L1: 1000 coal; L2: 5000 coal + 1000 copper; L3: 25000/5000/1000; ...), coal sell price ×1.5^level multiplicative, custom rounding (truncate to 0.1, then round half-up).
+- ✅ **(2026-02) Relic PIN**: 📌 PIN button per relic — when pinned, the relic's next-level cost is RESERVED from inventory. Only one relic pinned at a time (other PIN buttons disabled). Reservation deducted from sellable in both individual SELL and SELL ALL. State field: `pinned_relic`.
+- ✅ **(2026-02) Mineral SELL LOCK**: 🔓/🔒 padlock per mineral row in Market. Default open. Locking disables the mineral's SELL/MAX/qty controls AND excludes from SELL ALL. State field: `sell_locks` (Dict[str,bool]).
 
 ## Architecture
-- **Backend**: FastAPI + MongoDB (motor). JWT bearer auth. Endpoints: `/api/auth/{register,login,me}`, `/api/game/{state,reset}`, `/api/leaderboard`.
-- **Frontend**: React 19, react-router-dom v7, Tailwind. State managed via React hooks. Audio = procedural Web Audio API. Particles = DOM divs + CSS keyframes.
-
-## Implemented (2026-02)
-- ✅ JWT auth (email+password+username), bcrypt hashing, MongoDB user store.
-- ✅ Game state CRUD (GET/PUT/reset), auto-save every ~5s + on unload.
-- ✅ 15×15 grid spawn loop (1 spawn/s).
-- ✅ 10 levels with XP thresholds and per-level mineral spawn tables.
-- ✅ Per-mineral milestone system: 8 milestones (100→1B mined) unlock 8 rarities per mineral.
-- ✅ 9 rarities (common…ultimate) with multipliers x1→x1,000,000 affecting units, milestone progress, and player XP.
-- ✅ Rarity visuals: colored borders (uncommon/rare/epic/legendary), pulsing gold (legendary), red drop spark (mythic), gold "H" overlay (heroic), white "⚡" + pearl border (divine), spinning ✦ + rainbow border (ultimate).
-- ✅ Auto-mining (unlocked at 100K XP): per-mineral 10 levels, costs 100K→300B, intervals 10s→1s, rarity caps; rainbow dot marker + gold ray-strike effect.
-- ✅ Shop with quantity input + MAX button per mineral.
-- ✅ Leaderboard tab (aggregated via Mongo pipeline).
-- ✅ Stats panel (totals + per-rarity breakdown).
-- ✅ Achievements (17 entries incl. first-rarity unlocks).
-- ✅ Gold/luminous treasure-cave theme, custom fonts (Unbounded + JetBrains Mono).
-- ✅ Bug fixed: nested setState in click handler caused +2 per click under React StrictMode; now +1.
+- Backend: FastAPI + MongoDB (motor). JWT bearer. Endpoints: `/api/auth/{register,login,me}`, `/api/game/{state,reset}`, `/api/leaderboard`.
+- Frontend: React 19 + Tailwind. Custom SVGs, procedural Web Audio sparks. State via React hooks.
 
 ## Tests Passing
-- Backend pytest: 8/8 (auth, state CRUD, schema, leaderboard).
-- Frontend e2e (Playwright via testing agent): 11/11 critical scenarios incl. mine-counts, milestones, automine lock/unlock, shop qty, leaderboard.
+- pytest backend: 4/4 (pin/lock persistence — `/app/backend/tests/test_pin_lock.py`).
+- Earlier: 8/8 (auth + state CRUD + leaderboard).
+- Frontend e2e (testing_agent_v3_fork iteration_6): 100% — pin toggle, padlock toggle, reservation display "2.50K (-1K)", MAX clamping, disabled rose-bordered locked rows, sell-all exclusion all verified.
 
-## P1 Backlog (deferred)
-- Visual polish: per-mineral unique pickaxe-strike particles.
-- AUTOMINE_LEVELS Lv5 and Lv6 share cost (1B) — balance adjustment.
-- Mobile responsive scaling on grid for <600px screens.
+## P1 Backlog
+- Refactor `Game.jsx` (>1200 lines) — split each panel into its own file.
+- Auto-clear `pinned_relic` when relic reaches max level.
 - Daily login bonus / streaks.
 - Prestige reset for late game.
+- Sound effects per mineral type (Web Audio API).
 
 ## P2 Backlog
-- Sound volume slider in settings.
-- Email password reset flow.
-- Social: share milestone unlocks.
+- Sound volume slider.
+- Email password reset.
+- More relics for other minerals.
 
 ## Test Credentials
-See `/app/memory/test_credentials.md`.
+See `/app/memory/test_credentials.md` — `miner@test.com / miner123`.
