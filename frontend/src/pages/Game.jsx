@@ -413,6 +413,30 @@ export default function Game() {
         </div>
       )}
 
+      {/* Bottom-center info panel (triggered by clicking XP bar or inventory mineral) */}
+      {infoPanel && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 info-panel" data-testid="info-panel">
+          <div className="flex items-center justify-between px-4 py-2 border-b border-amber-300/30 bg-amber-300/[0.06]">
+            <p className="font-display text-sm font-black text-amber-200 tracking-widest">{infoPanel.title}</p>
+            <button
+              onClick={() => setInfoPanel(null)}
+              className="text-white/60 hover:text-amber-300 font-mono text-base leading-none ml-4"
+              data-testid="info-panel-close"
+            >
+              ×
+            </button>
+          </div>
+          <div className="px-4 py-3 space-y-1">
+            {infoPanel.rows.map(([label, value, color], i) => (
+              <div key={i} className="flex items-center justify-between gap-8 font-mono text-[11px]">
+                <span className="text-white/50 uppercase tracking-widest">{label}</span>
+                <span className="font-bold" style={color ? { color } : { color: "#FEF3C7" }}>{value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <header className="border-b border-amber-300/20 backdrop-blur-md bg-black/40">
         <div className="max-w-[1600px] mx-auto px-6 py-3 flex items-center justify-between">
@@ -457,36 +481,31 @@ export default function Game() {
                   <p className="font-display text-2xl font-bold text-amber-100" data-testid="hud-coins">{fmt(state.coins)}</p>
                 </div>
               </div>
-              <Tip
-                placement="right"
-                content={
-                  <>
-                    <strong>Experience</strong>
-                    <div className="ttip-divider" />
-                    <div className="ttip-row"><span>Current</span><span>{fmtExact(state.xp)}</span></div>
-                    {state.level < MAX_LEVEL && (
-                      <div className="ttip-row"><span>Next Lv</span><span>{fmtExact(xpReqNext)}</span></div>
-                    )}
-                    {state.level < MAX_LEVEL && (
-                      <div className="ttip-row"><span>Remaining</span><span>{fmtExact(xpReqNext - state.xp)}</span></div>
-                    )}
-                    <div className="ttip-row"><span>Level</span><span>{state.level} / {MAX_LEVEL}</span></div>
-                  </>
-                }
-                className="w-full"
+              <div
+                className="w-full cursor-pointer"
+                onClick={() => setInfoPanel({
+                  title: "Experience",
+                  rows: [
+                    ["Current XP", fmtExact(state.xp)],
+                    ...(state.level < MAX_LEVEL ? [
+                      ["Next Level", fmtExact(xpReqNext)],
+                      ["Remaining", fmtExact(xpReqNext - state.xp)],
+                    ] : [["Status", "MAX LEVEL"]]),
+                    ["Level", `${state.level} / ${MAX_LEVEL}`],
+                  ],
+                })}
+                data-testid="hud-xp-click"
               >
-                <div className="w-full cursor-help">
-                  <div className="flex justify-between text-[10px] font-mono text-white/50 tracking-widest mb-1">
-                    <span>XP</span>
-                    <span data-testid="hud-xp">
-                      {fmt(state.xp)} {state.level < MAX_LEVEL && `/ ${fmt(xpReqNext)}`}
-                    </span>
-                  </div>
-                  <div className="h-2 bg-white/10 overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
-                  </div>
+                <div className="flex justify-between text-[10px] font-mono text-white/50 tracking-widest mb-1">
+                  <span>XP</span>
+                  <span data-testid="hud-xp">
+                    {fmt(state.xp)} {state.level < MAX_LEVEL && `/ ${fmt(xpReqNext)}`}
+                  </span>
                 </div>
-              </Tip>
+                <div className="h-2 bg-white/10 overflow-hidden">
+                  <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
+                </div>
+              </div>
             </div>
           </Panel>
 
@@ -502,52 +521,39 @@ export default function Game() {
                   const prog = state.mineral_progress[key] || 0;
                   const milestone = unlockedMilestones(prog);
                   const prob = probs[key] || 0;
+                  const milestoneColor = milestone > 0 ? (RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border) : null;
                   return (
-                    <Tip
+                    <div
                       key={key}
-                      placement="right"
-                      followCursor
-                      content={
-                        <>
-                          <strong>{m.name}</strong>
-                          <div className="ttip-divider" />
-                          <div className="ttip-row"><span>XP</span><span>+{m.xp}</span></div>
-                          <div className="ttip-row"><span>Gold</span><span>{m.sell}</span></div>
-                          <div className="ttip-row"><span>Spawn</span><span>{unlocked ? fmtPct(prob) : `Locked (Lv ${m.minLevel})`}</span></div>
-                          {milestone > 0 && (
-                            <>
-                              <div className="ttip-divider" />
-                              <div className="ttip-row">
-                                <span>Tier</span>
-                                <span style={{ color: RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border }}>
-                                  ★{milestone} {RARITIES[milestone].name}
-                                </span>
-                              </div>
-                            </>
-                          )}
-                        </>
-                      }
-                      className="block w-full"
+                      onClick={unlocked ? () => setInfoPanel({
+                        title: m.name,
+                        rows: [
+                          ["XP per unit", `+${m.xp}`],
+                          ["Gold value", `${m.sell}`],
+                          ["Spawn chance", fmtPct(prob)],
+                          ["Owned", fmtExact(count)],
+                          ["Total mined", fmtExact(prog)],
+                          ...(milestone > 0 ? [["Current tier", `★${milestone} ${RARITIES[milestone].name}`, milestoneColor]] : []),
+                        ],
+                      }) : undefined}
+                      className={`flex items-center justify-between gap-2 px-2 py-1.5 border w-full ${
+                        unlocked ? "border-white/5 hover:border-amber-300/30 cursor-pointer" : "border-white/5 opacity-30"
+                      } transition-colors`}
+                      data-testid={`inv-row-${key}`}
                     >
-                      <div
-                        className={`flex items-center justify-between gap-2 px-2 py-1.5 border w-full ${
-                          unlocked ? "border-white/5 hover:border-amber-300/30" : "border-white/5 opacity-30"
-                        } transition-colors cursor-help`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
-                          <div className="min-w-0">
-                            <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
-                            {milestone > 0 && (
-                              <p className="font-mono text-[9px]" style={{ color: RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border }}>
-                                ★{milestone} {RARITIES[milestone].name}
-                              </p>
-                            )}
-                          </div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
+                        <div className="min-w-0">
+                          <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
+                          {milestone > 0 && (
+                            <p className="font-mono text-[9px]" style={{ color: milestoneColor }}>
+                              ★{milestone} {RARITIES[milestone].name}
+                            </p>
+                          )}
                         </div>
-                        <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
                       </div>
-                    </Tip>
+                      <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
+                    </div>
                   );
                 });
               })()}
