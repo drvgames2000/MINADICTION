@@ -21,6 +21,22 @@ import { toast } from "sonner";
 const TOTAL_CELLS = GRID_SIZE * GRID_SIZE;
 const SPAWN_INTERVAL = 1000;
 
+// Tab definitions split between left & right rails. Icons are unicode glyphs to keep bundle tiny.
+const LEFT_TABS = [
+  { id: "inventory", label: "Inv",   icon: "▤"  },
+  { id: "sell",      label: "Sell",  icon: "$"  },
+  { id: "shop",      label: "Shop",  icon: "⚒"  },
+  { id: "auto",      label: "Auto",  icon: "⚙"  },
+  { id: "hitos",     label: "Hitos", icon: "✦"  },
+];
+const RIGHT_TABS = [
+  { id: "relics",    label: "Relics",  icon: "◆" },
+  { id: "stats",     label: "Stats",   icon: "Σ" },
+  { id: "awards",    label: "Awards",  icon: "★" },
+  { id: "wikia",     label: "Wikia",   icon: "?" },
+  { id: "leaders",   label: "Top",     icon: "⬆" },
+];
+
 function emptyGrid() { return new Array(TOTAL_CELLS).fill(null); }
 
 function ensureFields(state) {
@@ -70,9 +86,30 @@ export default function Game() {
   const [grid, setGrid] = useState(emptyGrid);
   const [sparks, setSparks] = useState([]);
   const [levelUpFlash, setLevelUpFlash] = useState(null);
-  const [tab, setTab] = useState("sell");
+  const [tab, setTab] = useState(null);
   const [infoPanel, setInfoPanel] = useState(null);
   const infoPanelRef = useRef(null);
+  const gridContainerRef = useRef(null);
+  // Track viewport for sizing the grid (centered, max-square that fits the available space)
+  const [gridSize, setGridSize] = useState(360);
+  useEffect(() => {
+    const recalc = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      // Reserve: header (~40px) + footer (~46px) + horizontal rails (2×48 = 96px) + a bit of padding
+      const availableW = w - 96 - 16;
+      const availableH = h - 40 - 46 - 8;
+      const side = Math.max(160, Math.min(availableW, availableH, 820));
+      setGridSize(side);
+    };
+    recalc();
+    window.addEventListener("resize", recalc);
+    window.addEventListener("orientationchange", recalc);
+    return () => {
+      window.removeEventListener("resize", recalc);
+      window.removeEventListener("orientationchange", recalc);
+    };
+  }, []);
 
   // Click outside info panel to close
   useEffect(() => {
@@ -313,35 +350,36 @@ export default function Game() {
     applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);
   }, [applyMine]);
 
-  // Drag-to-mine: track mouse button held GLOBALLY (works even if pressed outside grid)
+  // Pointer-mine: track ANY primary pointer (mouse, touch, pen) globally
   const isDownRef = useRef(false);
   const lastDragPosRef = useRef(null);
   useEffect(() => {
     const down = (e) => {
-      if (e.button === 0) {
-        isDownRef.current = true;
-        lastDragPosRef.current = null; // start a fresh drag track
-      }
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      isDownRef.current = true;
+      lastDragPosRef.current = null;
     };
     const up = () => {
       isDownRef.current = false;
       lastDragPosRef.current = null;
     };
-    window.addEventListener("mousedown", down);
-    window.addEventListener("mouseup", up);
+    window.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
     window.addEventListener("blur", up);
     return () => {
-      window.removeEventListener("mousedown", down);
-      window.removeEventListener("mouseup", up);
+      window.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       window.removeEventListener("blur", up);
     };
   }, []);
 
-  // Hit-test on grid mousemove — INTERPOLATES between consecutive cursor positions so that
-  // fast cursor movement never skips a cell. Samples every ~10px between the last point and
-  // the current one, calling applyMine on each filled cell encountered (deduped per batch).
-  const onGridMouseMove = useCallback((e) => {
+  // INTERPOLATED hit-test on grid pointermove — samples every ~6px between consecutive events so
+  // even very fast finger swipes never skip a cell. Dedups per-batch.
+  const onGridPointerMove = useCallback((e) => {
     if (!isDownRef.current) { lastDragPosRef.current = null; return; }
+    if (e.cancelable) e.preventDefault();
     const cur = { x: e.clientX, y: e.clientY };
     const last = lastDragPosRef.current;
     const minedThisBatch = new Set();
@@ -365,8 +403,7 @@ export default function Game() {
       const dx = cur.x - last.x;
       const dy = cur.y - last.y;
       const dist = Math.hypot(dx, dy);
-      // Sample stride: ~10px. Cell width at 820px grid / 15 ≈ 55px so 10px guarantees every cell hit.
-      const step = 10;
+      const step = 6; // tighter sample → ultra-fluid even at flick speed
       const n = Math.max(1, Math.ceil(dist / step));
       for (let i = 1; i <= n; i++) {
         const t = i / n;
@@ -570,7 +607,7 @@ export default function Game() {
   const xpPct = state.level >= MAX_LEVEL ? 100 : Math.min(100, ((state.xp - xpReqCur) / (xpReqNext - xpReqCur)) * 100);
 
   return (
-    <div className="min-h-screen game-bg text-white font-body relative">
+    <div className="h-screen flex flex-col overflow-hidden game-bg text-white font-body relative">
       <SparkLayer sparks={sparks} onDone={(id) => setSparks((s) => s.filter((x) => x.id !== id))} />
 
       {levelUpFlash && (
@@ -618,136 +655,50 @@ export default function Game() {
       )}
 
       {/* Header */}
-      <header className="border-b border-amber-300/20 backdrop-blur-md bg-black/40">
-        <div className="max-w-[1600px] mx-auto px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="w-10 h-10 border border-amber-300/60 flex items-center justify-center bg-amber-300/5">
-              <span className="font-display font-black text-amber-300 text-lg">◆</span>
+      <header className="border-b border-amber-300/20 backdrop-blur-md bg-black/40 shrink-0">
+        <div className="px-3 py-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 border border-amber-300/60 flex items-center justify-center bg-amber-300/5 shrink-0">
+              <span className="font-display font-black text-amber-300 text-base">◆</span>
             </div>
-            <div>
-              <h1 className="font-display text-xl font-black tracking-wide text-amber-100">MINADICTION</h1>
-              <p className="font-mono text-[10px] tracking-[0.3em] text-amber-300/50">DEEP VEIN PROTOCOL</p>
+            <div className="min-w-0">
+              <h1 className="font-display text-base font-black tracking-wide text-amber-100 leading-none">MINADICTION</h1>
+              <p className="font-mono text-[8px] tracking-[0.3em] text-amber-300/50 leading-none mt-0.5 truncate">DEEP VEIN PROTOCOL</p>
             </div>
           </div>
-          <div className="flex items-center gap-6">
-            <div className="text-right font-mono text-xs">
-              <p className="text-white/40 tracking-widest">OPERATOR</p>
-              <p className="text-amber-100">{user.username}</p>
+          <div className="flex items-center gap-2">
+            <div className="text-right font-mono text-[10px] hidden sm:block">
+              <p className="text-amber-100 leading-none">{user.username}</p>
             </div>
             <button
               onClick={logout}
-              className="px-3 py-1.5 border border-white/20 hover:border-amber-300 hover:text-amber-300 font-mono text-xs uppercase tracking-widest transition-colors"
+              className="px-2 py-1 border border-white/20 hover:border-amber-300 hover:text-amber-300 font-mono text-[9px] uppercase tracking-widest transition-colors"
               data-testid="logout-btn"
             >
-              Logout
+              Out
             </button>
           </div>
         </div>
       </header>
 
-      {/* Body */}
-      <div className="max-w-[1600px] mx-auto px-6 py-6 grid grid-cols-1 lg:grid-cols-[300px_1fr_340px] gap-6">
-        {/* LEFT */}
-        <aside className="space-y-4">
-          <Panel title="OPERATOR">
-            <div className="space-y-3">
-              <div className="flex items-end justify-between">
-                <div>
-                  <p className="font-mono text-xs text-white/40 tracking-widest">LEVEL</p>
-                  <p className="font-display text-5xl font-black text-amber-300" data-testid="hud-level">{state.level}</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-mono text-xs text-white/40 tracking-widest">COINS</p>
-                  <p className="font-display text-2xl font-bold text-amber-100" data-testid="hud-coins">{fmt(state.coins)}</p>
-                </div>
-              </div>
-              <div
-                className="w-full cursor-pointer"
-                onClick={() => setInfoPanel({
-                  title: "Experience",
-                  rows: [
-                    ["Current XP", fmtExact(state.xp)],
-                    ...(state.level < MAX_LEVEL ? [
-                      ["Next Level", fmtExact(xpReqNext)],
-                      ["Remaining", fmtExact(xpReqNext - state.xp)],
-                    ] : [["Status", "MAX LEVEL"]]),
-                    ["Level", `${state.level} / ${MAX_LEVEL}`],
-                  ],
-                })}
-                data-testid="hud-xp-click"
-              >
-                <div className="flex justify-between text-[10px] font-mono text-white/50 tracking-widest mb-1">
-                  <span>XP</span>
-                  <span data-testid="hud-xp">
-                    {fmt(state.xp)} {state.level < MAX_LEVEL && `/ ${fmt(xpReqNext)}`}
-                  </span>
-                </div>
-                <div className="h-2 bg-white/10 overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
-                </div>
-              </div>
-            </div>
-          </Panel>
+      {/* Body — 3 columns: left rail | grid | right rail */}
+      <div className="flex-1 flex items-stretch min-h-0 min-w-0">
+        {/* LEFT RAIL */}
+        <IconRail side="left" tabs={LEFT_TABS} activeTab={tab} onSelect={setTab} />
 
-          <Panel title="INVENTORY">
-            <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1" data-testid="inventory-panel">
-              {(() => {
-                const sFortune = SHOP_UPGRADES.fortune.multiplier(state.upgrades.fortune || 0);
-                const probs = computeProbs(state.level, sFortune);
-                return MINERAL_ORDER.map((key) => {
-                  const m = MINERALS[key];
-                  const unlocked = state.level >= m.minLevel;
-                  const count = state.inventory[key] || 0;
-                  const prog = state.mineral_progress[key] || 0;
-                  const milestone = unlockedMilestones(prog);
-                  const prob = probs[key] || 0;
-                  const milestoneColor = milestone > 0 ? (RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border) : null;
-                  return (
-                    <div
-                      key={key}
-                      onClick={unlocked ? () => setInfoPanel({
-                        title: m.name,
-                        rows: [
-                          ["XP per unit", `+${m.xp}`],
-                          ["Gold value", `${m.sell}`],
-                          ["Spawn chance", fmtPct(prob)],
-                          ["Owned", fmtExact(count)],
-                          ["Total mined", fmtExact(prog)],
-                          ...(milestone > 0 ? [["Current tier", `★${milestone} ${RARITIES[milestone].name}`, milestoneColor]] : []),
-                        ],
-                      }) : undefined}
-                      className={`flex items-center justify-between gap-2 px-2 py-1.5 border w-full ${
-                        unlocked ? "border-white/5 hover:border-amber-300/30 cursor-pointer" : "border-white/5 opacity-30"
-                      } transition-colors`}
-                      data-testid={`inv-row-${key}`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
-                        <div className="min-w-0">
-                          <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
-                          {milestone > 0 && (
-                            <p className="font-mono text-[9px]" style={{ color: milestoneColor }}>
-                              ★{milestone} {RARITIES[milestone].name}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
-                    </div>
-                  );
-                });
-              })()}
-            </div>
-          </Panel>
-        </aside>
-
-        {/* CENTER GRID */}
-        <main className="space-y-3">
+        {/* CENTER GRID — square, centered, max size that fits the viewport */}
+        <main className="flex-1 flex items-center justify-center min-w-0 min-h-0 p-1 sm:p-2">
           <div
-            className="grid border border-amber-300/15 bg-black/40 p-1 aspect-square mx-auto select-none"
-            style={{ gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`, maxWidth: "min(820px, 100%)" }}
+            ref={gridContainerRef}
+            className="grid border border-amber-300/15 bg-black/40 p-0.5 sm:p-1 select-none touch-none"
+            style={{
+              gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
+              width: `min(100%, ${gridSize}px)`,
+              height: `min(100%, ${gridSize}px)`,
+              aspectRatio: "1 / 1",
+            }}
             data-testid="mining-grid"
-            onMouseMove={onGridMouseMove}
+            onPointerMove={onGridPointerMove}
           >
             {grid.map((cell, i) => {
               const x = i % GRID_SIZE;
@@ -756,7 +707,7 @@ export default function Game() {
               return (
                 <button
                   key={i}
-                  onMouseDown={(e) => {
+                  onPointerDown={(e) => {
                     e.preventDefault();
                     if (cell) onMineEvent(i, e);
                   }}
@@ -767,7 +718,7 @@ export default function Game() {
                 >
                   {cell && (
                     <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
-                      <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.floor(Math.min(820 / GRID_SIZE, 50) * 0.62)} />
+                      <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.max(14, Math.floor(gridSize / GRID_SIZE * 0.62))} />
                       <SpawnFlourish rarity={cell.rarity} />
                       {state.automine[cell.mineral] > 0 && <span className="automine-dot" />}
                     </div>
@@ -779,33 +730,67 @@ export default function Game() {
           </div>
         </main>
 
-        {/* RIGHT */}
-        <aside className="space-y-3">
-          <div className="grid grid-cols-3 gap-px border border-white/10">
-            {[
-              { id: "sell",    label: "Sell" },
-              { id: "shop",    label: "Shop" },
-              { id: "auto",    label: "Auto" },
-              { id: "hitos",   label: "Hitos" },
-              { id: "relics",  label: "Relics" },
-              { id: "stats",   label: "Stats" },
-              { id: "awards",  label: "Awards" },
-              { id: "wikia",   label: "Wikia" },
-              { id: "leaders", label: "Top" },
-            ].map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={`py-2 font-mono text-[10px] uppercase tracking-widest transition-colors ${
-                  tab === t.id ? "bg-amber-300 text-black" : "bg-black/40 text-white/60 hover:text-amber-100"
-                }`}
-                data-testid={`tab-${t.id}`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+        {/* RIGHT RAIL */}
+        <IconRail side="right" tabs={RIGHT_TABS} activeTab={tab} onSelect={setTab} />
+      </div>
 
+      {/* BOTTOM HUD */}
+      <footer className="border-t border-amber-300/20 backdrop-blur-md bg-black/40 shrink-0">
+        <div className="px-2 py-1 flex items-center gap-2 pr-28 sm:pr-32">
+          {/* Level */}
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="font-mono text-[8px] text-white/40 tracking-widest">LV</span>
+            <span className="font-display text-base font-black text-amber-300 leading-none" data-testid="hud-level">{state.level}</span>
+          </div>
+          {/* XP bar */}
+          <button
+            onClick={() => setInfoPanel({
+              title: "Experience",
+              rows: [
+                ["Current XP", fmtExact(state.xp)],
+                ...(state.level < MAX_LEVEL ? [["Next Level", fmtExact(xpReqNext)], ["Remaining", fmtExact(xpReqNext - state.xp)]] : [["Status", "MAX LEVEL"]]),
+                ["Level", `${state.level} / ${MAX_LEVEL}`],
+              ],
+            })}
+            className="flex-1 min-w-0 text-left"
+            data-testid="hud-xp-click"
+          >
+            <div className="flex justify-between text-[8px] font-mono text-white/50 mb-0.5">
+              <span>XP</span>
+              <span data-testid="hud-xp">
+                {fmt(state.xp)} {state.level < MAX_LEVEL && `/ ${fmt(xpReqNext)}`}
+              </span>
+            </div>
+            <div className="h-1.5 bg-white/10 overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
+            </div>
+          </button>
+          {/* Coins */}
+          <div className="flex items-center gap-1 px-1.5 py-0.5 border border-amber-300/30 bg-amber-300/5 shrink-0">
+            <span className="text-amber-300 text-[10px]">◆</span>
+            <span className="font-display text-[11px] font-bold text-amber-100 leading-none" data-testid="hud-coins">{fmt(state.coins)}</span>
+          </div>
+          {/* Gems (premium currency, placeholder) */}
+          <div className="flex items-center gap-1 px-1.5 py-0.5 border border-cyan-300/30 bg-cyan-300/5 shrink-0" title="Gems — premium currency (coming soon)">
+            <span className="text-cyan-300 text-[10px]">♦</span>
+            <span className="font-display text-[11px] font-bold text-cyan-100 leading-none" data-testid="hud-gems">0</span>
+          </div>
+          {/* Skills (placeholder slot) */}
+          <button
+            disabled
+            title="Skills — coming soon"
+            className="px-1.5 py-1 border border-fuchsia-400/30 bg-fuchsia-400/5 font-mono text-[8.5px] tracking-widest text-fuchsia-200/80 disabled:opacity-60 shrink-0"
+            data-testid="hud-skills"
+          >
+            ✦ SKILLS
+          </button>
+        </div>
+      </footer>
+
+      {/* Drawer overlay for the active tab panel */}
+      {tab && (
+        <DrawerOverlay side={LEFT_TABS.some((t) => t.id === tab) ? "left" : "right"} onClose={() => setTab(null)}>
+          {tab === "inventory" && <InventoryPanel state={state} onPickMineral={(rows, title) => setInfoPanel({ title, rows })} />}
           {tab === "sell" && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} onToggleLock={toggleLock} />}
           {tab === "shop" && <UpgradeShopPanel state={state} onBuy={buyUpgrade} onBuyExtractor={buyExtractor} />}
           {tab === "auto" && <AutoMinePanel state={state} onBuy={buyAutomine} />}
@@ -815,8 +800,8 @@ export default function Game() {
           {tab === "awards" && <AchievementsPanel state={state} />}
           {tab === "wikia" && <WikiaPanel />}
           {tab === "leaders" && <LeaderboardPanel rows={leaderboard} me={user} />}
-        </aside>
-      </div>
+        </DrawerOverlay>
+      )}
     </div>
   );
 }
@@ -1360,6 +1345,128 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
               {maxed && (
                 <p className="text-center font-display text-xs text-amber-300 tracking-widest">MAXED</p>
               )}
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+
+// ---------------- ICON RAIL (vertical column of tab icons on left/right) ----------------
+function IconRail({ side, tabs, activeTab, onSelect }) {
+  return (
+    <aside
+      className={`w-12 sm:w-14 shrink-0 flex flex-col items-center py-1 gap-1 border-${side === "left" ? "r" : "l"} border-amber-300/15 bg-black/50 backdrop-blur-sm`}
+      data-testid={`rail-${side}`}
+    >
+      {tabs.map((t) => {
+        const isActive = activeTab === t.id;
+        return (
+          <button
+            key={t.id}
+            onClick={() => onSelect(isActive ? null : t.id)}
+            className={`w-10 h-10 sm:w-12 sm:h-12 flex flex-col items-center justify-center border transition-colors ${
+              isActive
+                ? "border-amber-300 bg-amber-300 text-black"
+                : "border-amber-300/15 bg-black/40 text-amber-100/80 hover:text-amber-300 hover:border-amber-300/50"
+            }`}
+            title={t.label}
+            data-testid={`tab-${t.id}`}
+          >
+            <span className="text-base sm:text-lg leading-none">{t.icon}</span>
+            <span className="font-mono text-[8px] uppercase tracking-widest leading-none mt-0.5">{t.label}</span>
+          </button>
+        );
+      })}
+    </aside>
+  );
+}
+
+// ---------------- DRAWER OVERLAY (slides in from left/right; closes on outside click) ----------------
+function DrawerOverlay({ side, onClose, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) onClose();
+    };
+    // small delay so the click that opens the drawer doesn't immediately close it
+    const t = setTimeout(() => document.addEventListener("pointerdown", onDown), 80);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [onClose]);
+  return (
+    <>
+      <div className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px]" />
+      <div
+        ref={ref}
+        className={`fixed z-40 top-[44px] bottom-[46px] ${side === "left" ? "left-12 sm:left-14" : "right-12 sm:right-14"} w-[min(380px,calc(100vw-7rem))] bg-black/85 border-${side === "left" ? "r" : "l"} border-amber-300/30 shadow-2xl flex flex-col`}
+        data-testid="drawer-overlay"
+      >
+        <div className="flex items-center justify-between px-3 py-1.5 border-b border-amber-300/20 bg-amber-300/[0.06] shrink-0">
+          <span className="font-mono text-[10px] tracking-[0.3em] text-amber-200/70">PANEL</span>
+          <button
+            onClick={onClose}
+            className="text-white/70 hover:text-amber-300 font-mono text-base leading-none px-1"
+            data-testid="drawer-close"
+          >
+            ×
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-2">
+          {children}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ---------------- INVENTORY PANEL (extracted; same content as the legacy left aside) ----------------
+function InventoryPanel({ state, onPickMineral }) {
+  const sFortune = SHOP_UPGRADES.fortune.multiplier(state.upgrades.fortune || 0);
+  const probs = computeProbs(state.level, sFortune);
+  return (
+    <Panel title="INVENTORY">
+      <div className="space-y-1.5" data-testid="inventory-panel">
+        {MINERAL_ORDER.map((key) => {
+          const m = MINERALS[key];
+          const unlocked = state.level >= m.minLevel;
+          const count = state.inventory[key] || 0;
+          const prog = state.mineral_progress[key] || 0;
+          const milestone = unlockedMilestones(prog);
+          const prob = probs[key] || 0;
+          const milestoneColor = milestone > 0 ? (RARITIES[milestone].border === "rainbow" ? "#FBBF24" : RARITIES[milestone].border) : null;
+          return (
+            <div
+              key={key}
+              onClick={unlocked ? () => onPickMineral([
+                ["XP per unit", `+${m.xp}`],
+                ["Gold value", `${m.sell}`],
+                ["Spawn chance", fmtPct(prob)],
+                ["Owned", fmtExact(count)],
+                ["Total mined", fmtExact(prog)],
+                ...(milestone > 0 ? [["Current tier", `★${milestone} ${RARITIES[milestone].name}`, milestoneColor]] : []),
+              ], m.name) : undefined}
+              className={`flex items-center justify-between gap-2 px-2 py-1.5 border w-full ${
+                unlocked ? "border-white/5 hover:border-amber-300/30 cursor-pointer" : "border-white/5 opacity-30"
+              } transition-colors`}
+              data-testid={`inv-row-${key}`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
+                <div className="min-w-0">
+                  <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
+                  {milestone > 0 && (
+                    <p className="font-mono text-[9px]" style={{ color: milestoneColor }}>
+                      ★{milestone} {RARITIES[milestone].name}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <span className="font-mono text-xs font-bold" data-testid={`inv-${key}`}>{fmt(count)}</span>
             </div>
           );
         })}
