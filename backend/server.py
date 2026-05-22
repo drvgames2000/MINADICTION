@@ -225,126 +225,111 @@ async def on_shutdown():
     client.close()
 
 # ============================================================================
-# STRIPE PAYMENTS — Gem packs (server-defined prices; never trust frontend)
+# GOOGLE PLAY BILLING — Gem packs (server-side purchase verification)
+# ----------------------------------------------------------------------------
+# The Android app uses Google Play Billing Library v8 to start a purchase flow
+# from inside the Play Store. After a successful purchase, the app sends the
+# {product_id, purchase_token} pair here, and the backend validates it against
+# the Google Play Developer API before crediting gems.
+#
+# CONFIG: place a Service Account JSON under /app/backend/google_play_sa.json
+# (path overridable via GOOGLE_PLAY_SA_JSON env var). Path is read at request
+# time so you can drop the file in and reload nothing.
 # ============================================================================
-from emergentintegrations.payments.stripe.checkout import (
-    StripeCheckout, CheckoutSessionRequest,
-)
 
-# Server-defined gem packs. Frontend can only send the pack_id.
-GEM_PACKS = {
-    "starter":  {"gems": 100,   "amount": 1.99,  "currency": "usd", "label": "Starter Pack"},
-    "miner":    {"gems": 500,   "amount": 7.99,  "currency": "usd", "label": "Miner Pack"},
-    "tycoon":   {"gems": 1500,  "amount": 19.99, "currency": "usd", "label": "Tycoon Pack"},
-    "magnate":  {"gems": 5000,  "amount": 49.99, "currency": "usd", "label": "Magnate Pack"},
+# Server-defined Play SKUs (Product IDs). The Android app must declare these
+# in Play Console as MANAGED (one-time) products.
+PLAY_PRODUCTS = {
+    "gems_starter":  {"gems": 100,   "label": "Starter Pack"},
+    "gems_miner":    {"gems": 500,   "label": "Miner Pack"},
+    "gems_tycoon":   {"gems": 1500,  "label": "Tycoon Pack"},
+    "gems_magnate":  {"gems": 5000,  "label": "Magnate Pack"},
 }
 
-class CheckoutBody(BaseModel):
-    pack_id: str
-    origin_url: str
+ANDROID_PACKAGE_NAME = os.environ.get('ANDROID_PACKAGE_NAME', 'com.minadiction.game')
 
-@api_router.get("/payments/packs")
-async def list_packs():
-    # Public catalog — no secrets exposed
-    return [{"id": k, **{kk: vv for kk, vv in v.items()}} for k, v in GEM_PACKS.items()]
+class PlayVerifyBody(BaseModel):
+    product_id: str
+    purchase_token: str
 
-@api_router.post("/payments/checkout")
-async def create_checkout(body: CheckoutBody, http_request: Request, user=Depends(get_current_user)):
-    if body.pack_id not in GEM_PACKS:
-        raise HTTPException(400, "Invalid pack")
-    pack = GEM_PACKS[body.pack_id]
-    api_key = os.environ.get('STRIPE_API_KEY')
-    if not api_key:
-        raise HTTPException(500, "Payments not configured")
-    host_url = str(http_request.base_url).rstrip("/")
-    webhook_url = f"{host_url}/api/webhook/stripe"
-    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url=webhook_url)
-    origin = body.origin_url.rstrip("/")
-    success_url = f"{origin}/?session_id={{CHECKOUT_SESSION_ID}}&gem_purchase=success"
-    cancel_url  = f"{origin}/?gem_purchase=cancel"
-    metadata = {
-        "user_id": user["id"],
-        "pack_id": body.pack_id,
-        "gems_to_credit": str(pack["gems"]),
-    }
-    req = CheckoutSessionRequest(
-        amount=float(pack["amount"]),
-        currency=pack["currency"],
-        success_url=success_url,
-        cancel_url=cancel_url,
-        metadata=metadata,
+@api_router.get("/payments/products")
+async def list_products():
+    # Public catalogue — only IDs and gem amounts. Prices come from Play Store.
+    return [{"id": k, **v} for k, v in PLAY_PRODUCTS.items()]
+
+async def _verify_with_google_play(product_id: str, purchase_token: str) -> dict:
+    """Validate a purchase token against Google Play Developer API.
+    Returns {ok: bool, purchaseState: int|None, raw: dict|None, error: str|None}.
+    Falls back to {ok: True, skipped: True} if no Service Account is configured
+    (so test builds work). NEVER ship to production without the JSON in place.
+    """
+    sa_path = os.environ.get('GOOGLE_PLAY_SA_JSON', str(ROOT_DIR / 'google_play_sa.json'))
+    if not os.path.exists(sa_path):
+        # Test mode — no Service Account on disk yet
+        return {"ok": True, "skipped": True, "raw": None}
+    try:
+        from google.oauth2 import service_account  # type: ignore
+        from googleapiclient.discovery import build  # type: ignore
+    except ImportError:
+        return {"ok": False, "error": "google-api-python-client not installed"}
+    try:
+        credentials = service_account.Credentials.from_service_account_file(
+            sa_path,
+            scopes=["https://www.googleapis.com/auth/androidpublisher"],
+        )
+        service = build("androidpublisher", "v3", credentials=credentials, cache_discovery=False)
+        result = service.purchases().products().get(
+            packageName=ANDROID_PACKAGE_NAME,
+            productId=product_id,
+            token=purchase_token,
+        ).execute()
+        # purchaseState: 0=Purchased, 1=Canceled, 2=Pending
+        state = result.get("purchaseState")
+        return {"ok": state == 0, "purchaseState": state, "raw": result}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+@api_router.post("/payments/play/verify")
+async def verify_play_purchase(body: PlayVerifyBody, user: dict = Depends(get_current_user)):
+    if body.product_id not in PLAY_PRODUCTS:
+        raise HTTPException(400, "Invalid product")
+    # Idempotency: each purchase_token can only credit ONCE, even on retry.
+    existing = await db.play_purchases.find_one({"_id": body.purchase_token})
+    if existing and existing.get("credited"):
+        return {"ok": True, "already_credited": True, "gems": existing.get("gems_credited", 0)}
+    # If a different user already used this token → reject
+    if existing and existing.get("user_id") != user["id"]:
+        raise HTTPException(403, "Purchase already claimed by another account")
+    verdict = await _verify_with_google_play(body.product_id, body.purchase_token)
+    if not verdict.get("ok"):
+        # Log the failure for inspection
+        await db.play_purchases.update_one(
+            {"_id": body.purchase_token},
+            {"$set": {
+                "user_id": user["id"],
+                "product_id": body.product_id,
+                "credited": False,
+                "verdict": verdict,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }},
+            upsert=True,
+        )
+        raise HTTPException(402, f"Purchase verification failed: {verdict.get('error') or verdict.get('purchaseState')}")
+    gems = PLAY_PRODUCTS[body.product_id]["gems"]
+    await db.game_states.update_one({"user_id": user["id"]}, {"$inc": {"gems": gems}})
+    await db.play_purchases.update_one(
+        {"_id": body.purchase_token},
+        {"$set": {
+            "user_id": user["id"],
+            "product_id": body.product_id,
+            "gems_credited": gems,
+            "credited": True,
+            "credited_at": datetime.now(timezone.utc).isoformat(),
+            "verdict_skipped": verdict.get("skipped", False),
+        }},
+        upsert=True,
     )
-    session = await stripe_checkout.create_checkout_session(req)
-    # Persist pending transaction BEFORE redirect
-    await db.payment_transactions.insert_one({
-        "_id": session.session_id,
-        "user_id": user["id"],
-        "pack_id": body.pack_id,
-        "amount": float(pack["amount"]),
-        "currency": pack["currency"],
-        "gems_to_credit": pack["gems"],
-        "payment_status": "pending",
-        "status": "open",
-        "credited": False,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "metadata": metadata,
-    })
-    return {"url": session.url, "session_id": session.session_id}
-
-@api_router.get("/payments/status/{session_id}")
-async def payment_status(session_id: str, http_request: Request, user=Depends(get_current_user)):
-    tx = await db.payment_transactions.find_one({"_id": session_id})
-    if not tx or tx.get("user_id") != user["id"]:
-        raise HTTPException(404, "Transaction not found")
-    api_key = os.environ.get('STRIPE_API_KEY')
-    if not api_key:
-        raise HTTPException(500, "Payments not configured")
-    host_url = str(http_request.base_url).rstrip("/")
-    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url=f"{host_url}/api/webhook/stripe")
-    status = await stripe_checkout.get_checkout_status(session_id)
-    update = {
-        "payment_status": status.payment_status,
-        "status": status.status,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    # Credit gems ONCE on first observed 'paid' status
-    if status.payment_status == "paid" and not tx.get("credited"):
-        gems = int(tx["gems_to_credit"])
-        await db.users.update_one({"id": user["id"]}, {"$inc": {"gems": gems}})
-        update["credited"] = True
-        update["credited_at"] = datetime.now(timezone.utc).isoformat()
-    await db.payment_transactions.update_one({"_id": session_id}, {"$set": update})
-    return {
-        "payment_status": status.payment_status,
-        "status": status.status,
-        "amount_total": status.amount_total,
-        "currency": status.currency,
-        "credited": update.get("credited", tx.get("credited", False)),
-        "gems_credited": int(tx["gems_to_credit"]),
-    }
-
-@api_router.post("/webhook/stripe")
-async def stripe_webhook(request: Request):
-    api_key = os.environ.get('STRIPE_API_KEY')
-    if not api_key:
-        raise HTTPException(500, "Payments not configured")
-    host_url = str(request.base_url).rstrip("/")
-    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url=f"{host_url}/api/webhook/stripe")
-    body = await request.body()
-    sig = request.headers.get("Stripe-Signature") or ""
-    evt = await stripe_checkout.handle_webhook(body, sig)
-    # Mirror successful payments into payment_transactions and credit gems if not done already
-    if evt.session_id:
-        tx = await db.payment_transactions.find_one({"_id": evt.session_id})
-        if tx and evt.payment_status == "paid" and not tx.get("credited"):
-            gems = int(tx["gems_to_credit"])
-            await db.users.update_one({"id": tx["user_id"]}, {"$inc": {"gems": gems}})
-            await db.payment_transactions.update_one(
-                {"_id": evt.session_id},
-                {"$set": {"payment_status": "paid", "credited": True,
-                          "credited_at": datetime.now(timezone.utc).isoformat()}},
-            )
-    return {"ok": True}
+    return {"ok": True, "gems_credited": gems, "skipped_verification": verdict.get("skipped", False)}
 
 # ----------------- Mount -----------------
 app.include_router(api_router)

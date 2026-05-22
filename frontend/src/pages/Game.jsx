@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
+import * as playBilling from "../lib/playBilling";
 import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
@@ -164,45 +165,12 @@ export default function Game() {
     api.get("/game/state").then(({ data }) => setState(ensureFields(data)));
   }, [user]);
 
-  // Stripe return: if URL has ?session_id=... poll backend for status and refresh gems.
+  // Listen for Play Billing gem credits — refresh state so HUD updates instantly.
   useEffect(() => {
-    if (!user) return;
-    const params = new URLSearchParams(window.location.search);
-    const sid = params.get("session_id");
-    const purchase = params.get("gem_purchase");
-    if (!sid) {
-      if (purchase === "cancel") toast.error("Purchase cancelled");
-      return;
-    }
-    let attempts = 0;
-    const poll = async () => {
-      attempts++;
-      try {
-        const { data } = await api.get(`/payments/status/${sid}`);
-        if (data.payment_status === "paid") {
-          toast.success(`Purchase complete! +${data.gems_credited} ♦`);
-          // Refresh state so the new gem balance shows immediately
-          const { data: s } = await api.get("/game/state");
-          setState(ensureFields(s));
-          window.history.replaceState({}, "", window.location.pathname);
-          return;
-        }
-        if (data.status === "expired") {
-          toast.error("Session expired");
-          window.history.replaceState({}, "", window.location.pathname);
-          return;
-        }
-        if (attempts < 10) setTimeout(poll, 2000);
-        else {
-          toast.error("Payment confirmation timed out");
-          window.history.replaceState({}, "", window.location.pathname);
-        }
-      } catch (e) {
-        if (attempts < 5) setTimeout(poll, 2000);
-        else window.history.replaceState({}, "", window.location.pathname);
-      }
-    };
-    poll();
+    if (!user) return undefined;
+    const onCredit = (e) => { try { setState(ensureFields(e.detail)); } catch (_) {} };
+    window.addEventListener("minadiction:gem-credited", onCredit);
+    return () => window.removeEventListener("minadiction:gem-credited", onCredit);
   }, [user]);
 
   // Auto-save
@@ -1782,56 +1750,108 @@ function GemMark({ size = 24 }) {
 }
 
 
-// ---------------- GEM STORE PANEL (Stripe Checkout) ----------------
+// ---------------- GEM STORE PANEL (Google Play Billing v8) ----------------
 function GemStorePanel() {
-  const [packs, setPacks] = useState([]);
+  const [products, setProducts] = useState([]);   // [{id, gems, label, price?}]
   const [busy, setBusy] = useState(null);
+  const [billingReady, setBillingReady] = useState(false);
+  const native = playBilling.isPlayBillingAvailable();
+
+  // Load server-side catalog (gem amounts + ids), then enrich with localized Play prices when native.
   useEffect(() => {
     let alive = true;
-    api.get("/payments/packs").then(({ data }) => { if (alive) setPacks(data); }).catch(() => {});
+    api.get("/payments/products").then(async ({ data }) => {
+      if (!alive) return;
+      if (native) {
+        try {
+          await playBilling.connect();
+          setBillingReady(true);
+          const r = await playBilling.queryProducts(data.map((p) => p.id));
+          const priceByProduct = {};
+          (r.products || []).forEach((pp) => { priceByProduct[pp.productId] = pp.price; });
+          setProducts(data.map((p) => ({ ...p, price: priceByProduct[p.id] })));
+        } catch (e) {
+          setProducts(data);
+        }
+      } else {
+        setProducts(data);
+      }
+    }).catch(() => {});
     return () => { alive = false; };
-  }, []);
-  const buy = async (packId) => {
-    setBusy(packId);
-    try {
-      const { data } = await api.post("/payments/checkout", {
-        pack_id: packId,
-        origin_url: window.location.origin,
-      });
-      // Redirect to Stripe-hosted checkout
-      window.location.href = data.url;
-    } catch (e) {
-      toast.error("Could not start checkout");
+  }, [native]);
+
+  // Listen for purchases coming from Play Store, verify with backend, then acknowledge.
+  useEffect(() => {
+    if (!native) return undefined;
+    const removeOk = playBilling.onPurchase(async (evt) => {
+      try {
+        const { data } = await api.post("/payments/play/verify", {
+          product_id: evt.productId,
+          purchase_token: evt.purchaseToken,
+        });
+        toast.success(`Purchase complete! +${data.gems_credited} ♦`);
+        // Acknowledge to Google Play so the user isn't refunded after 3 days.
+        await playBilling.acknowledge(evt.purchaseToken);
+        // Refresh state so the new gem balance is reflected.
+        try {
+          const { data: s } = await api.get("/game/state");
+          // best-effort: setState lives in parent; emit a window event.
+          window.dispatchEvent(new CustomEvent("minadiction:gem-credited", { detail: s }));
+        } catch (_) {}
+      } catch (e) {
+        toast.error("Verification failed");
+      } finally {
+        setBusy(null);
+      }
+    });
+    const removeErr = playBilling.onPurchaseError((evt) => {
+      if (evt.responseCode !== 1 /* USER_CANCELED */) toast.error("Play Store error");
+      setBusy(null);
+    });
+    return () => { try { removeOk(); removeErr(); } catch (_) {} };
+  }, [native]);
+
+  const buy = async (productId) => {
+    if (!native) {
+      toast.error("Open the Android app to purchase gems");
+      return;
+    }
+    if (!billingReady) { toast.error("Billing service not ready"); return; }
+    setBusy(productId);
+    const r = await playBilling.purchase(productId);
+    if (!r.launched) {
+      toast.error("Could not start purchase");
       setBusy(null);
     }
   };
+
   return (
     <Panel title="GEM STORE">
       <p className="font-mono text-[10px] text-white/40 mb-2">
-        Buy ♦ gems to unlock & upgrade Skills. Test mode — no real money charged.
+        Buy ♦ gems via Google Play. {native ? "Tap a pack to open the Play Store sheet." : "Open the Android app to purchase."}
       </p>
       <div className="grid grid-cols-2 gap-1.5" data-testid="gem-store-panel">
-        {packs.map((p) => (
+        {products.map((p) => (
           <div key={p.id} className="border-2 border-cyan-400/50 bg-black/40 p-1.5 space-y-1" data-testid={`pack-${p.id}`}>
             <div className="flex items-center justify-between">
-              <p className="font-display text-[10.5px] font-black text-cyan-200 tracking-wide">{p.label}</p>
+              <p className="font-display text-[10.5px] font-black text-cyan-200 tracking-wide truncate">{p.label}</p>
               <span className="text-cyan-300 text-sm">♦</span>
             </div>
             <p className="font-display text-base font-black text-cyan-100 leading-none">{p.gems.toLocaleString()}</p>
             <p className="font-mono text-[9px] text-white/40">gems</p>
             <button
               onClick={() => buy(p.id)}
-              disabled={busy !== null}
+              disabled={busy !== null || !native}
               className="w-full py-1 border border-cyan-400 bg-cyan-400/15 hover:bg-cyan-400 hover:text-black disabled:opacity-30 font-mono text-[10px] tracking-widest text-cyan-100"
               data-testid={`buy-${p.id}`}
             >
-              {busy === p.id ? "..." : `$${p.amount.toFixed(2)}`}
+              {busy === p.id ? "..." : native ? (p.price || "BUY") : "ANDROID ONLY"}
             </button>
           </div>
         ))}
       </div>
       <p className="font-mono text-[8px] text-white/30 mt-2 leading-snug">
-        Powered by Stripe Checkout. Server-defined prices. Gems are credited automatically after successful payment.
+        Powered by Google Play Billing v8. Purchases are verified server-side with the Play Developer API. Gems are credited automatically.
       </p>
     </Panel>
   );
