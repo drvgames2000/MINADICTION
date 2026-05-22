@@ -33,6 +33,7 @@ const LEFT_TABS = [
 const RIGHT_TABS = [
   { id: "relics",    label: "Relics",  icon: "◆" },
   { id: "skills",    label: "Skills",  icon: "✦" },
+  { id: "store",     label: "Store",   icon: "♦" },
   { id: "stats",     label: "Stats",   icon: "Σ" },
   { id: "awards",    label: "Awards",  icon: "★" },
   { id: "wikia",     label: "Wikia",   icon: "?" },
@@ -163,6 +164,47 @@ export default function Game() {
     api.get("/game/state").then(({ data }) => setState(ensureFields(data)));
   }, [user]);
 
+  // Stripe return: if URL has ?session_id=... poll backend for status and refresh gems.
+  useEffect(() => {
+    if (!user) return;
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get("session_id");
+    const purchase = params.get("gem_purchase");
+    if (!sid) {
+      if (purchase === "cancel") toast.error("Purchase cancelled");
+      return;
+    }
+    let attempts = 0;
+    const poll = async () => {
+      attempts++;
+      try {
+        const { data } = await api.get(`/payments/status/${sid}`);
+        if (data.payment_status === "paid") {
+          toast.success(`Purchase complete! +${data.gems_credited} ♦`);
+          // Refresh state so the new gem balance shows immediately
+          const { data: s } = await api.get("/game/state");
+          setState(ensureFields(s));
+          window.history.replaceState({}, "", window.location.pathname);
+          return;
+        }
+        if (data.status === "expired") {
+          toast.error("Session expired");
+          window.history.replaceState({}, "", window.location.pathname);
+          return;
+        }
+        if (attempts < 10) setTimeout(poll, 2000);
+        else {
+          toast.error("Payment confirmation timed out");
+          window.history.replaceState({}, "", window.location.pathname);
+        }
+      } catch (e) {
+        if (attempts < 5) setTimeout(poll, 2000);
+        else window.history.replaceState({}, "", window.location.pathname);
+      }
+    };
+    poll();
+  }, [user]);
+
   // Auto-save
   const saveState = useCallback(async (s) => {
     if (!s) return;
@@ -244,6 +286,7 @@ export default function Game() {
           if (Date.now() >= gemNextAtRef.current && gemCount < GEM_MAX_ON_GRID) {
             ng[idx] = { kind: "gem", spawnedAt: Date.now() };
             gemNextAtRef.current = Date.now() + GEM_SPAWN_INTERVAL;
+            playMine("gem_spawn"); // attention chime
             return ng;
           }
           // Otherwise a regular mineral spawn
@@ -285,7 +328,7 @@ export default function Game() {
         ng[idx] = null;
         return ng;
       });
-      playMine("gold");
+      playMine("gem_collect");
       if (sparkX != null && sparkY != null) {
         setSparks((s) => [...s, makeSpark(sparkX, sparkY, "#22D3EE")]);
       }
@@ -717,6 +760,24 @@ export default function Game() {
   const xpReqNext = xpForNext(state.level);
   const xpPct = state.level >= MAX_LEVEL ? 100 : Math.min(100, ((state.xp - xpReqCur) / (xpReqNext - xpReqCur)) * 100);
 
+  // Drain-visual: when any skill is active, paint the grid with that skill's color
+  const _nowMs = Date.now() + skillTick * 0; // dep
+  let activeSkillClass = "border-amber-300/15";
+  let activeSkillBorder = undefined;
+  {
+    const t = skillTimersRef.current;
+    if (Date.now() < t.super_value.activeUntil) {
+      activeSkillClass = "grid-skill-active grid-skill-epic";
+      activeSkillBorder = "rgba(217,70,239,0.9)";
+    } else if (Date.now() < t.hitomania.activeUntil) {
+      activeSkillClass = "grid-skill-active grid-skill-normal";
+      activeSkillBorder = "rgba(34,211,238,0.9)";
+    } else if (Date.now() < t.prisa_minera.activeUntil) {
+      activeSkillClass = "grid-skill-active grid-skill-normal";
+      activeSkillBorder = "rgba(34,211,238,0.9)";
+    }
+  }
+
   return (
     <div className="h-screen flex flex-col overflow-hidden game-bg text-white font-body relative">
       <SparkLayer sparks={sparks} onDone={(id) => setSparks((s) => s.filter((x) => x.id !== id))} />
@@ -830,6 +891,7 @@ export default function Game() {
             {tab === "hitos"     && <HitosPanel state={state} />}
             {tab === "relics"    && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
             {tab === "skills"    && <SkillsPanel state={state} onBuy={buySkill} />}
+            {tab === "store"     && <GemStorePanel />}
             {tab === "stats"     && <StatsPanel state={state} />}
             {tab === "awards"    && <AchievementsPanel state={state} />}
             {tab === "wikia"     && <WikiaPanel />}
@@ -914,14 +976,15 @@ export default function Game() {
         </div>
 
         {/* 5 · MINING GRID (fixed at the bottom, square, fills available width) */}
-        <main className="shrink-0 flex items-center justify-center p-1 bg-black/20">
+        <main className="shrink-0 flex items-center justify-center p-1 bg-black/20 relative">
           <div
             ref={gridContainerRef}
-            className="grid border border-amber-300/15 bg-black/40 p-0.5 select-none touch-none"
+            className={`grid border bg-black/40 p-0.5 select-none touch-none transition-shadow duration-300 ${activeSkillClass}`}
             style={{
               gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
               width: `${gridSize}px`,
               height: `${gridSize}px`,
+              borderColor: activeSkillBorder,
             }}
             data-testid="mining-grid"
             onPointerMove={onGridPointerMove}
@@ -1715,6 +1778,62 @@ function GemMark({ size = 24 }) {
       <polygon points="13,15 19,15 18,22 14,22" fill="rgba(255,255,255,0.18)" />
       <circle cx="13" cy="9" r="1" fill="rgba(255,255,255,0.9)" />
     </svg>
+  );
+}
+
+
+// ---------------- GEM STORE PANEL (Stripe Checkout) ----------------
+function GemStorePanel() {
+  const [packs, setPacks] = useState([]);
+  const [busy, setBusy] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.get("/payments/packs").then(({ data }) => { if (alive) setPacks(data); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const buy = async (packId) => {
+    setBusy(packId);
+    try {
+      const { data } = await api.post("/payments/checkout", {
+        pack_id: packId,
+        origin_url: window.location.origin,
+      });
+      // Redirect to Stripe-hosted checkout
+      window.location.href = data.url;
+    } catch (e) {
+      toast.error("Could not start checkout");
+      setBusy(null);
+    }
+  };
+  return (
+    <Panel title="GEM STORE">
+      <p className="font-mono text-[10px] text-white/40 mb-2">
+        Buy ♦ gems to unlock & upgrade Skills. Test mode — no real money charged.
+      </p>
+      <div className="grid grid-cols-2 gap-1.5" data-testid="gem-store-panel">
+        {packs.map((p) => (
+          <div key={p.id} className="border-2 border-cyan-400/50 bg-black/40 p-1.5 space-y-1" data-testid={`pack-${p.id}`}>
+            <div className="flex items-center justify-between">
+              <p className="font-display text-[10.5px] font-black text-cyan-200 tracking-wide">{p.label}</p>
+              <span className="text-cyan-300 text-sm">♦</span>
+            </div>
+            <p className="font-display text-base font-black text-cyan-100 leading-none">{p.gems.toLocaleString()}</p>
+            <p className="font-mono text-[9px] text-white/40">gems</p>
+            <button
+              onClick={() => buy(p.id)}
+              disabled={busy !== null}
+              className="w-full py-1 border border-cyan-400 bg-cyan-400/15 hover:bg-cyan-400 hover:text-black disabled:opacity-30 font-mono text-[10px] tracking-widest text-cyan-100"
+              data-testid={`buy-${p.id}`}
+            >
+              {busy === p.id ? "..." : `$${p.amount.toFixed(2)}`}
+            </button>
+          </div>
+        ))}
+      </div>
+      <p className="font-mono text-[8px] text-white/30 mt-2 leading-snug">
+        Powered by Stripe Checkout. Server-defined prices. Gems are credited automatically after successful payment.
+      </p>
+    </Panel>
   );
 }
 

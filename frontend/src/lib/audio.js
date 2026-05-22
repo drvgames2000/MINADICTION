@@ -122,6 +122,21 @@ const RECIPES = {
     tone({ freq: 2400, type: "sine",     duration: 0.7, gain: 0.04, attack: 0.06 });
     noiseBurst({ duration: 0.18, gain: 0.06, filterFreq: 280 });
   },
+  gem_spawn: () => {
+    // Crystalline ascending chime when a free gem spawns on the grid (attention call)
+    tone({ freq: 2093, type: "sine",     duration: 0.9, gain: 0.12 });
+    tone({ freq: 2637, type: "sine",     duration: 0.9, gain: 0.10, attack: 0.06 });
+    tone({ freq: 3136, type: "triangle", duration: 0.7, gain: 0.07, attack: 0.12 });
+    tone({ freq: 4186, type: "sine",     duration: 0.5, gain: 0.05, attack: 0.18 });
+  },
+  gem_collect: () => {
+    // Sparkly arpeggio when the gem is collected (different from spawn so player can tell apart)
+    tone({ freq: 1568, type: "triangle", duration: 0.6, gain: 0.14 });
+    tone({ freq: 2093, type: "triangle", duration: 0.55, gain: 0.12, attack: 0.05 });
+    tone({ freq: 2637, type: "sine",     duration: 0.5, gain: 0.10, attack: 0.10 });
+    tone({ freq: 3136, type: "sine",     duration: 0.45, gain: 0.07, attack: 0.15 });
+    noiseBurst({ duration: 0.06, gain: 0.06, filterFreq: 6000 });
+  },
   levelup: () => {
     tone({ freq: 523.25, type: "triangle", duration: 0.25, gain: 0.18 });
     setTimeout(() => tone({ freq: 659.25, type: "triangle", duration: 0.25, gain: 0.18 }), 90);

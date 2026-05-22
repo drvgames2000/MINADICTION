@@ -224,6 +224,128 @@ async def on_startup():
 async def on_shutdown():
     client.close()
 
+# ============================================================================
+# STRIPE PAYMENTS — Gem packs (server-defined prices; never trust frontend)
+# ============================================================================
+from emergentintegrations.payments.stripe.checkout import (
+    StripeCheckout, CheckoutSessionRequest,
+)
+
+# Server-defined gem packs. Frontend can only send the pack_id.
+GEM_PACKS = {
+    "starter":  {"gems": 100,   "amount": 1.99,  "currency": "usd", "label": "Starter Pack"},
+    "miner":    {"gems": 500,   "amount": 7.99,  "currency": "usd", "label": "Miner Pack"},
+    "tycoon":   {"gems": 1500,  "amount": 19.99, "currency": "usd", "label": "Tycoon Pack"},
+    "magnate":  {"gems": 5000,  "amount": 49.99, "currency": "usd", "label": "Magnate Pack"},
+}
+
+class CheckoutBody(BaseModel):
+    pack_id: str
+    origin_url: str
+
+@api_router.get("/payments/packs")
+async def list_packs():
+    # Public catalog — no secrets exposed
+    return [{"id": k, **{kk: vv for kk, vv in v.items()}} for k, v in GEM_PACKS.items()]
+
+@api_router.post("/payments/checkout")
+async def create_checkout(body: CheckoutBody, http_request: Request, user=Depends(get_current_user)):
+    if body.pack_id not in GEM_PACKS:
+        raise HTTPException(400, "Invalid pack")
+    pack = GEM_PACKS[body.pack_id]
+    api_key = os.environ.get('STRIPE_API_KEY')
+    if not api_key:
+        raise HTTPException(500, "Payments not configured")
+    host_url = str(http_request.base_url).rstrip("/")
+    webhook_url = f"{host_url}/api/webhook/stripe"
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url=webhook_url)
+    origin = body.origin_url.rstrip("/")
+    success_url = f"{origin}/?session_id={{CHECKOUT_SESSION_ID}}&gem_purchase=success"
+    cancel_url  = f"{origin}/?gem_purchase=cancel"
+    metadata = {
+        "user_id": user["id"],
+        "pack_id": body.pack_id,
+        "gems_to_credit": str(pack["gems"]),
+    }
+    req = CheckoutSessionRequest(
+        amount=float(pack["amount"]),
+        currency=pack["currency"],
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata=metadata,
+    )
+    session = await stripe_checkout.create_checkout_session(req)
+    # Persist pending transaction BEFORE redirect
+    await db.payment_transactions.insert_one({
+        "_id": session.session_id,
+        "user_id": user["id"],
+        "pack_id": body.pack_id,
+        "amount": float(pack["amount"]),
+        "currency": pack["currency"],
+        "gems_to_credit": pack["gems"],
+        "payment_status": "pending",
+        "status": "open",
+        "credited": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "metadata": metadata,
+    })
+    return {"url": session.url, "session_id": session.session_id}
+
+@api_router.get("/payments/status/{session_id}")
+async def payment_status(session_id: str, http_request: Request, user=Depends(get_current_user)):
+    tx = await db.payment_transactions.find_one({"_id": session_id})
+    if not tx or tx.get("user_id") != user["id"]:
+        raise HTTPException(404, "Transaction not found")
+    api_key = os.environ.get('STRIPE_API_KEY')
+    if not api_key:
+        raise HTTPException(500, "Payments not configured")
+    host_url = str(http_request.base_url).rstrip("/")
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url=f"{host_url}/api/webhook/stripe")
+    status = await stripe_checkout.get_checkout_status(session_id)
+    update = {
+        "payment_status": status.payment_status,
+        "status": status.status,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    # Credit gems ONCE on first observed 'paid' status
+    if status.payment_status == "paid" and not tx.get("credited"):
+        gems = int(tx["gems_to_credit"])
+        await db.users.update_one({"id": user["id"]}, {"$inc": {"gems": gems}})
+        update["credited"] = True
+        update["credited_at"] = datetime.now(timezone.utc).isoformat()
+    await db.payment_transactions.update_one({"_id": session_id}, {"$set": update})
+    return {
+        "payment_status": status.payment_status,
+        "status": status.status,
+        "amount_total": status.amount_total,
+        "currency": status.currency,
+        "credited": update.get("credited", tx.get("credited", False)),
+        "gems_credited": int(tx["gems_to_credit"]),
+    }
+
+@api_router.post("/webhook/stripe")
+async def stripe_webhook(request: Request):
+    api_key = os.environ.get('STRIPE_API_KEY')
+    if not api_key:
+        raise HTTPException(500, "Payments not configured")
+    host_url = str(request.base_url).rstrip("/")
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url=f"{host_url}/api/webhook/stripe")
+    body = await request.body()
+    sig = request.headers.get("Stripe-Signature") or ""
+    evt = await stripe_checkout.handle_webhook(body, sig)
+    # Mirror successful payments into payment_transactions and credit gems if not done already
+    if evt.session_id:
+        tx = await db.payment_transactions.find_one({"_id": evt.session_id})
+        if tx and evt.payment_status == "paid" and not tx.get("credited"):
+            gems = int(tx["gems_to_credit"])
+            await db.users.update_one({"id": tx["user_id"]}, {"$inc": {"gems": gems}})
+            await db.payment_transactions.update_one(
+                {"_id": evt.session_id},
+                {"$set": {"payment_status": "paid", "credited": True,
+                          "credited_at": datetime.now(timezone.utc).isoformat()}},
+            )
+    return {"ok": True}
+
 # ----------------- Mount -----------------
 app.include_router(api_router)
 
