@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>cursor preview v4</title>
+<style>
+  body { background: #1a1a1a; color: #fff; font-family: monospace; padding: 40px; }
+  .stage { display: flex; gap: 40px; align-items: flex-start; }
+  .x16 { image-rendering: pixelated; }
+  .label { font-size: 13px; opacity: 0.7; margin-top: 12px; }
+  .hot { position: relative; }
+  /* Red hotspot dot at (4,17) scaled 16x */
+  .hot::after { content:''; position:absolute; width:6px; height:6px; background:red; border-radius:50%; left:calc(4 * 16px - 3px); top:calc(17 * 16px - 3px); box-shadow:0 0 0 1px white; }
+</style></head>
+<body>
+<h2>MINADICTION — Pickaxe Cursor v4</h2>
+<div class="stage">
+  <div>
+    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g><polygon points="10,12 14,8 28,22 24,26" fill="#B27148" stroke="#1B2530" stroke-width="1.1" stroke-linejoin="round"/><line x1="12" y1="10" x2="26" y2="24" stroke="rgba(255,210,160,0.55)" stroke-width="0.8"/><polygon points="24,26 28,22 30,24 26,28" fill="#2F4858" stroke="#1B2530" stroke-width="1.1" stroke-linejoin="round"/><path d="M 27,3 C 20,3 10,7 4,17 C 9,14 17,9 27,3 Z" fill="#7A95A4" stroke="#1B2530" stroke-width="1.1" stroke-linejoin="round"/><path d="M 24,4 C 18,5 11,9 6,14" fill="none" stroke="rgba(220,240,255,0.6)" stroke-width="0.9" stroke-linecap="round"/><circle cx="13" cy="10" r="2.2" fill="#A9683E" stroke="#1B2530" stroke-width="0.9"/></g></svg>
+    <div class="label">1× (real cursor size)</div>
+  </div>
+  <div class="hot">
+    <svg class="x16" xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 32 32"><g><polygon points="10,12 14,8 28,22 24,26" fill="#B27148" stroke="#1B2530" stroke-width="1.1" stroke-linejoin="round"/><line x1="12" y1="10" x2="26" y2="24" stroke="rgba(255,210,160,0.55)" stroke-width="0.8"/><polygon points="24,26 28,22 30,24 26,28" fill="#2F4858" stroke="#1B2530" stroke-width="1.1" stroke-linejoin="round"/><path d="M 27,3 C 20,3 10,7 4,17 C 9,14 17,9 27,3 Z" fill="#7A95A4" stroke="#1B2530" stroke-width="1.1" stroke-linejoin="round"/><path d="M 24,4 C 18,5 11,9 6,14" fill="none" stroke="rgba(220,240,255,0.6)" stroke-width="0.9" stroke-linecap="round"/><circle cx="13" cy="10" r="2.2" fill="#A9683E" stroke="#1B2530" stroke-width="0.9"/></g></svg>
+    <div class="label">16× zoom · red dot = click hotspot (4,17)</div>
+  </div>
+</div>
+</body></html>
