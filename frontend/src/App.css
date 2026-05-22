@@ -36,14 +36,14 @@
   50%     { box-shadow: 0 0 32px 8px rgba(217,70,239,0.95), inset 0 0 26px 5px rgba(217,70,239,0.35); }
 }
 
-/* Curved pickaxe cursor over the mining grid.
-   Cartoon-style: asymmetric steel-blue crescent head, brown wooden handle,
-   dark-teal grip cap at the end, brown rivet at the joint.
-   Z-order: handle → grip → head (in front to hide attachment) → rivet on top.
-   Hotspot at (4, 17) — the lower-left tip of the head. */
+/* Symmetric curved pickaxe cursor over the mining grid.
+   Cartoon-style with a horizontal symmetric crescent head (two equal tips),
+   a vertical wooden handle, a dark-teal grip cap at the bottom, and a brown
+   rivet at the joint. Axis of symmetry runs through x=14.
+   Hotspot at (2, 11) — the left tip of the head. */
 .mining-grid-cursor,
 .mining-grid-cursor button {
   cursor:
-    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g><polygon points="10,12 14,8 28,22 24,26" fill="%23B27148" stroke="%231B2530" stroke-width="1.1" stroke-linejoin="round"/><line x1="12" y1="10" x2="26" y2="24" stroke="rgba(255,210,160,0.55)" stroke-width="0.8"/><polygon points="24,26 28,22 30,24 26,28" fill="%232F4858" stroke="%231B2530" stroke-width="1.1" stroke-linejoin="round"/><path d="M 27,3 C 20,3 10,7 4,17 C 9,14 17,9 27,3 Z" fill="%237A95A4" stroke="%231B2530" stroke-width="1.1" stroke-linejoin="round"/><path d="M 24,4 C 18,5 11,9 6,14" fill="none" stroke="rgba(220,240,255,0.6)" stroke-width="0.9" stroke-linecap="round"/><circle cx="13" cy="10" r="2.2" fill="%23A9683E" stroke="%231B2530" stroke-width="0.9"/></g></svg>') 4 17,
+    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g><rect x="12" y="9" width="4" height="17" fill="%23B27148" stroke="%231B2530" stroke-width="1.1"/><line x1="13.5" y1="11" x2="13.5" y2="24" stroke="rgba(255,210,160,0.55)" stroke-width="0.7"/><rect x="10.5" y="24" width="7" height="4.5" rx="0.6" fill="%232F4858" stroke="%231B2530" stroke-width="1.1"/><path d="M 2,11 Q 14,3 26,11 Q 20,7 14,7 Q 8,7 2,11 Z" fill="%237A95A4" stroke="%231B2530" stroke-width="1.1" stroke-linejoin="round"/><path d="M 5,9 Q 14,4.5 23,9" fill="none" stroke="rgba(220,240,255,0.6)" stroke-width="0.9" stroke-linecap="round"/><circle cx="14" cy="9" r="2" fill="%23A9683E" stroke="%231B2530" stroke-width="0.9"/></g></svg>') 2 11,
     crosshair;
 }
