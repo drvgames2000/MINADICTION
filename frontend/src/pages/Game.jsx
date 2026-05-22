@@ -91,15 +91,21 @@ export default function Game() {
   const infoPanelRef = useRef(null);
   const gridContainerRef = useRef(null);
   // Track viewport for sizing the grid (centered, max-square that fits the available space)
-  const [gridSize, setGridSize] = useState(360);
+  const [gridSize, setGridSize] = useState(320);
   useEffect(() => {
     const recalc = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      // Reserve: header (~40px) + footer (~46px) + horizontal rails (2×48 = 96px) + a bit of padding
-      const availableW = w - 96 - 16;
-      const availableH = h - 40 - 46 - 8;
-      const side = Math.max(160, Math.min(availableW, availableH, 820));
+      // Layout reserves (vertical stack):
+      //   top menu (~38), mini inventory (~24), skills bar (~28), borders (~6) → ~96px fixed chrome
+      //   panel area: at least 140px so menus are usable
+      // Grid width: min(viewport width - 16px padding, 360px) → keeps it touch-friendly on phone
+      // Grid height: min(width, viewportHeight - chrome - panelMin)
+      const maxW = Math.min(w - 12, 420);
+      const chrome = 38 + 24 + 28 + 6;
+      const minPanelH = 160;
+      const maxH = h - chrome - minPanelH;
+      const side = Math.max(180, Math.min(maxW, maxH));
       setGridSize(side);
     };
     recalc();
@@ -654,48 +660,159 @@ export default function Game() {
         </div>
       )}
 
-      {/* Header */}
-      <header className="border-b border-amber-300/20 backdrop-blur-md bg-black/40 shrink-0">
-        <div className="px-3 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 border border-amber-300/60 flex items-center justify-center bg-amber-300/5 shrink-0">
-              <span className="font-display font-black text-amber-300 text-base">◆</span>
+      {/* ─────────────── MOBILE-VERTICAL LAYOUT (top to bottom) ─────────────── */}
+      <div className="flex-1 flex flex-col items-stretch min-h-0 max-w-md mx-auto w-full">
+        {/* 1 · TOP MENU STRIP (single thin line, all tabs as horizontal-scrollable icons) */}
+        <nav
+          className="shrink-0 border-b border-amber-300/20 bg-black/50 backdrop-blur-sm overflow-x-auto"
+          data-testid="top-menu"
+        >
+          <div className="flex items-center gap-1 px-1.5 py-1 min-w-max">
+            {/* Brand mini */}
+            <div className="flex items-center gap-1 pr-2 mr-1 border-r border-white/10 shrink-0">
+              <span className="font-display font-black text-amber-300 text-[11px]">◆</span>
+              <span className="font-display text-[10px] font-black text-amber-100 tracking-wide">MINADICTION</span>
             </div>
-            <div className="min-w-0">
-              <h1 className="font-display text-base font-black tracking-wide text-amber-100 leading-none">MINADICTION</h1>
-              <p className="font-mono text-[8px] tracking-[0.3em] text-amber-300/50 leading-none mt-0.5 truncate">DEEP VEIN PROTOCOL</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="text-right font-mono text-[10px] hidden sm:block">
-              <p className="text-amber-100 leading-none">{user.username}</p>
-            </div>
+            {[...LEFT_TABS, ...RIGHT_TABS].map((t) => {
+              const isActive = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(isActive ? null : t.id)}
+                  className={`flex items-center gap-1 px-1.5 py-0.5 border transition-colors shrink-0 ${
+                    isActive
+                      ? "border-amber-300 bg-amber-300 text-black"
+                      : "border-amber-300/15 bg-black/40 text-amber-100/80 hover:text-amber-300 hover:border-amber-300/50"
+                  }`}
+                  title={t.label}
+                  data-testid={`tab-${t.id}`}
+                >
+                  <span className="text-[12px] leading-none">{t.icon}</span>
+                  <span className="font-mono text-[8.5px] uppercase tracking-widest leading-none">{t.label}</span>
+                </button>
+              );
+            })}
             <button
               onClick={logout}
-              className="px-2 py-1 border border-white/20 hover:border-amber-300 hover:text-amber-300 font-mono text-[9px] uppercase tracking-widest transition-colors"
+              className="ml-1 px-1.5 py-0.5 border border-white/15 hover:border-amber-300 hover:text-amber-300 font-mono text-[8.5px] uppercase tracking-widest transition-colors shrink-0"
               data-testid="logout-btn"
             >
               Out
             </button>
           </div>
+        </nav>
+
+        {/* 2 · PANEL AREA (only space available for menu contents; internal scroll only) */}
+        <section
+          className="flex-1 min-h-0 overflow-hidden border-b border-amber-300/15 bg-black/30 mini-panel-area"
+          data-testid="panel-area"
+        >
+          <div className="h-full overflow-y-auto p-1.5">
+            {tab === null && (
+              <div className="h-full flex items-center justify-center text-center px-4">
+                <div className="space-y-1">
+                  <p className="font-mono text-[10px] tracking-[0.3em] text-amber-200/60">// IDLE</p>
+                  <p className="font-mono text-[9.5px] text-white/40 leading-relaxed">
+                    Tap any tab above to open it here.<br />Tap the same tab again to close.
+                  </p>
+                </div>
+              </div>
+            )}
+            {tab === "inventory" && <InventoryPanel state={state} onPickMineral={(rows, title) => setInfoPanel({ title, rows })} />}
+            {tab === "sell"      && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} onToggleLock={toggleLock} />}
+            {tab === "shop"      && <UpgradeShopPanel state={state} onBuy={buyUpgrade} onBuyExtractor={buyExtractor} />}
+            {tab === "auto"      && <AutoMinePanel state={state} onBuy={buyAutomine} />}
+            {tab === "hitos"     && <HitosPanel state={state} />}
+            {tab === "relics"    && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
+            {tab === "stats"     && <StatsPanel state={state} />}
+            {tab === "awards"    && <AchievementsPanel state={state} />}
+            {tab === "wikia"     && <WikiaPanel />}
+            {tab === "leaders"   && <LeaderboardPanel rows={leaderboard} me={user} />}
+          </div>
+        </section>
+
+        {/* 3 · MINI INVENTORY STRIP (very thin, horizontal scroll of mineral count chips) */}
+        <div
+          className="shrink-0 border-b border-amber-300/15 bg-black/60 overflow-x-auto"
+          data-testid="mini-inventory"
+        >
+          <div className="flex items-center gap-1.5 px-1.5 py-1 min-w-max">
+            {MINERAL_ORDER.map((mk) => {
+              const m = MINERALS[mk];
+              const unlocked = state.level >= m.minLevel;
+              const cnt = state.inventory[mk] || 0;
+              return (
+                <div
+                  key={mk}
+                  className={`flex items-center gap-1 ${unlocked ? "opacity-100" : "opacity-30"} shrink-0`}
+                  title={m.name}
+                  data-testid={`mini-inv-${mk}`}
+                >
+                  <MineralIcon mineral={mk} size={12} />
+                  <span className="font-mono text-[9px] text-amber-100 leading-none">{fmt(cnt)}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </header>
 
-      {/* Body — 3 columns: left rail | grid | right rail */}
-      <div className="flex-1 flex items-stretch min-h-0 min-w-0">
-        {/* LEFT RAIL */}
-        <IconRail side="left" tabs={LEFT_TABS} activeTab={tab} onSelect={setTab} />
+        {/* 4 · SKILLS / GEMS LINE (1 thin row above the grid) */}
+        <div
+          className="shrink-0 border-b border-amber-300/15 bg-black/40 px-1.5 py-1 flex items-center gap-2"
+          data-testid="skills-bar"
+        >
+          {/* Level */}
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="font-mono text-[8px] text-white/40 tracking-widest">LV</span>
+            <span className="font-display text-sm font-black text-amber-300 leading-none" data-testid="hud-level">{state.level}</span>
+          </div>
+          {/* XP bar */}
+          <button
+            onClick={() => setInfoPanel({
+              title: "Experience",
+              rows: [
+                ["Current XP", fmtExact(state.xp)],
+                ...(state.level < MAX_LEVEL ? [["Next Level", fmtExact(xpReqNext)], ["Remaining", fmtExact(xpReqNext - state.xp)]] : [["Status", "MAX LEVEL"]]),
+                ["Level", `${state.level} / ${MAX_LEVEL}`],
+              ],
+            })}
+            className="flex-1 min-w-0 text-left"
+            data-testid="hud-xp-click"
+          >
+            <div className="h-1.5 bg-white/10 overflow-hidden border border-white/5">
+              <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
+            </div>
+          </button>
+          {/* Coins */}
+          <div className="flex items-center gap-1 px-1 py-0 border border-amber-300/30 bg-amber-300/5 shrink-0">
+            <span className="text-amber-300 text-[10px] leading-none">◆</span>
+            <span className="font-display text-[10px] font-bold text-amber-100 leading-none" data-testid="hud-coins">{fmt(state.coins)}</span>
+          </div>
+          {/* Gems (premium currency, placeholder) */}
+          <div className="flex items-center gap-1 px-1 py-0 border border-cyan-300/30 bg-cyan-300/5 shrink-0" title="Gems — premium currency (coming soon)">
+            <span className="text-cyan-300 text-[10px] leading-none">♦</span>
+            <span className="font-display text-[10px] font-bold text-cyan-100 leading-none" data-testid="hud-gems">0</span>
+          </div>
+          {/* Skills placeholder */}
+          <button
+            disabled
+            title="Skills — coming soon"
+            className="px-1 py-0.5 border border-fuchsia-400/30 bg-fuchsia-400/5 font-mono text-[8px] tracking-widest text-fuchsia-200/80 disabled:opacity-60 shrink-0 leading-none"
+            data-testid="hud-skills"
+          >
+            ✦ SKILLS
+          </button>
+        </div>
 
-        {/* CENTER GRID — square, centered, max size that fits the viewport */}
-        <main className="flex-1 flex items-center justify-center min-w-0 min-h-0 p-1 sm:p-2">
+        {/* 5 · MINING GRID (fixed at the bottom, square, fills available width) */}
+        <main className="shrink-0 flex items-center justify-center p-1 bg-black/20">
           <div
             ref={gridContainerRef}
-            className="grid border border-amber-300/15 bg-black/40 p-0.5 sm:p-1 select-none touch-none"
+            className="grid border border-amber-300/15 bg-black/40 p-0.5 select-none touch-none"
             style={{
               gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
-              width: `min(100%, ${gridSize}px)`,
-              height: `min(100%, ${gridSize}px)`,
-              aspectRatio: "1 / 1",
+              width: `${gridSize}px`,
+              height: `${gridSize}px`,
             }}
             data-testid="mining-grid"
             onPointerMove={onGridPointerMove}
@@ -718,7 +835,7 @@ export default function Game() {
                 >
                   {cell && (
                     <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
-                      <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.max(14, Math.floor(gridSize / GRID_SIZE * 0.62))} />
+                      <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.max(10, Math.floor(gridSize / GRID_SIZE * 0.6))} />
                       <SpawnFlourish rarity={cell.rarity} />
                       {state.automine[cell.mineral] > 0 && <span className="automine-dot" />}
                     </div>
@@ -729,79 +846,7 @@ export default function Game() {
             })}
           </div>
         </main>
-
-        {/* RIGHT RAIL */}
-        <IconRail side="right" tabs={RIGHT_TABS} activeTab={tab} onSelect={setTab} />
       </div>
-
-      {/* BOTTOM HUD */}
-      <footer className="border-t border-amber-300/20 backdrop-blur-md bg-black/40 shrink-0">
-        <div className="px-2 py-1 flex items-center gap-2 pr-28 sm:pr-32">
-          {/* Level */}
-          <div className="flex items-center gap-1 shrink-0">
-            <span className="font-mono text-[8px] text-white/40 tracking-widest">LV</span>
-            <span className="font-display text-base font-black text-amber-300 leading-none" data-testid="hud-level">{state.level}</span>
-          </div>
-          {/* XP bar */}
-          <button
-            onClick={() => setInfoPanel({
-              title: "Experience",
-              rows: [
-                ["Current XP", fmtExact(state.xp)],
-                ...(state.level < MAX_LEVEL ? [["Next Level", fmtExact(xpReqNext)], ["Remaining", fmtExact(xpReqNext - state.xp)]] : [["Status", "MAX LEVEL"]]),
-                ["Level", `${state.level} / ${MAX_LEVEL}`],
-              ],
-            })}
-            className="flex-1 min-w-0 text-left"
-            data-testid="hud-xp-click"
-          >
-            <div className="flex justify-between text-[8px] font-mono text-white/50 mb-0.5">
-              <span>XP</span>
-              <span data-testid="hud-xp">
-                {fmt(state.xp)} {state.level < MAX_LEVEL && `/ ${fmt(xpReqNext)}`}
-              </span>
-            </div>
-            <div className="h-1.5 bg-white/10 overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-amber-300 via-amber-400 to-pink-500 transition-all" style={{ width: `${xpPct}%` }} />
-            </div>
-          </button>
-          {/* Coins */}
-          <div className="flex items-center gap-1 px-1.5 py-0.5 border border-amber-300/30 bg-amber-300/5 shrink-0">
-            <span className="text-amber-300 text-[10px]">◆</span>
-            <span className="font-display text-[11px] font-bold text-amber-100 leading-none" data-testid="hud-coins">{fmt(state.coins)}</span>
-          </div>
-          {/* Gems (premium currency, placeholder) */}
-          <div className="flex items-center gap-1 px-1.5 py-0.5 border border-cyan-300/30 bg-cyan-300/5 shrink-0" title="Gems — premium currency (coming soon)">
-            <span className="text-cyan-300 text-[10px]">♦</span>
-            <span className="font-display text-[11px] font-bold text-cyan-100 leading-none" data-testid="hud-gems">0</span>
-          </div>
-          {/* Skills (placeholder slot) */}
-          <button
-            disabled
-            title="Skills — coming soon"
-            className="px-1.5 py-1 border border-fuchsia-400/30 bg-fuchsia-400/5 font-mono text-[8.5px] tracking-widest text-fuchsia-200/80 disabled:opacity-60 shrink-0"
-            data-testid="hud-skills"
-          >
-            ✦ SKILLS
-          </button>
-        </div>
-      </footer>
-
-      {/* Drawer overlay for the active tab panel */}
-      {tab && (
-        <DrawerOverlay side={LEFT_TABS.some((t) => t.id === tab) ? "left" : "right"} onClose={() => setTab(null)}>
-          {tab === "inventory" && <InventoryPanel state={state} onPickMineral={(rows, title) => setInfoPanel({ title, rows })} />}
-          {tab === "sell" && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} onToggleLock={toggleLock} />}
-          {tab === "shop" && <UpgradeShopPanel state={state} onBuy={buyUpgrade} onBuyExtractor={buyExtractor} />}
-          {tab === "auto" && <AutoMinePanel state={state} onBuy={buyAutomine} />}
-          {tab === "hitos" && <HitosPanel state={state} />}
-          {tab === "relics" && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
-          {tab === "stats" && <StatsPanel state={state} />}
-          {tab === "awards" && <AchievementsPanel state={state} />}
-          {tab === "wikia" && <WikiaPanel />}
-          {tab === "leaders" && <LeaderboardPanel rows={leaderboard} me={user} />}
-        </DrawerOverlay>
-      )}
     </div>
   );
 }
@@ -1353,76 +1398,6 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
   );
 }
 
-
-// ---------------- ICON RAIL (vertical column of tab icons on left/right) ----------------
-function IconRail({ side, tabs, activeTab, onSelect }) {
-  return (
-    <aside
-      className={`w-12 sm:w-14 shrink-0 flex flex-col items-center py-1 gap-1 border-${side === "left" ? "r" : "l"} border-amber-300/15 bg-black/50 backdrop-blur-sm`}
-      data-testid={`rail-${side}`}
-    >
-      {tabs.map((t) => {
-        const isActive = activeTab === t.id;
-        return (
-          <button
-            key={t.id}
-            onClick={() => onSelect(isActive ? null : t.id)}
-            className={`w-10 h-10 sm:w-12 sm:h-12 flex flex-col items-center justify-center border transition-colors ${
-              isActive
-                ? "border-amber-300 bg-amber-300 text-black"
-                : "border-amber-300/15 bg-black/40 text-amber-100/80 hover:text-amber-300 hover:border-amber-300/50"
-            }`}
-            title={t.label}
-            data-testid={`tab-${t.id}`}
-          >
-            <span className="text-base sm:text-lg leading-none">{t.icon}</span>
-            <span className="font-mono text-[8px] uppercase tracking-widest leading-none mt-0.5">{t.label}</span>
-          </button>
-        );
-      })}
-    </aside>
-  );
-}
-
-// ---------------- DRAWER OVERLAY (slides in from left/right; closes on outside click) ----------------
-function DrawerOverlay({ side, onClose, children }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const onDown = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) onClose();
-    };
-    // small delay so the click that opens the drawer doesn't immediately close it
-    const t = setTimeout(() => document.addEventListener("pointerdown", onDown), 80);
-    return () => {
-      clearTimeout(t);
-      document.removeEventListener("pointerdown", onDown);
-    };
-  }, [onClose]);
-  return (
-    <>
-      <div className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px]" />
-      <div
-        ref={ref}
-        className={`fixed z-40 top-[44px] bottom-[46px] ${side === "left" ? "left-12 sm:left-14" : "right-12 sm:right-14"} w-[min(380px,calc(100vw-7rem))] bg-black/85 border-${side === "left" ? "r" : "l"} border-amber-300/30 shadow-2xl flex flex-col`}
-        data-testid="drawer-overlay"
-      >
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-amber-300/20 bg-amber-300/[0.06] shrink-0">
-          <span className="font-mono text-[10px] tracking-[0.3em] text-amber-200/70">PANEL</span>
-          <button
-            onClick={onClose}
-            className="text-white/70 hover:text-amber-300 font-mono text-base leading-none px-1"
-            data-testid="drawer-close"
-          >
-            ×
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-2">
-          {children}
-        </div>
-      </div>
-    </>
-  );
-}
 
 // ---------------- INVENTORY PANEL (extracted; same content as the legacy left aside) ----------------
 function InventoryPanel({ state, onPickMineral }) {
