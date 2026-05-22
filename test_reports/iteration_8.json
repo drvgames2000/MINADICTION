@@ -1,0 +1,36 @@
+{
+  "summary": "Validated gem-accumulation bug fix + AdMob reward flow + Settings/i18n end-to-end on https://mineral-tycoon.preview.emergentagent.com. Backend 5/5 pytest pass (ad reward credits +5 gems, returns 429 on cooldown, unauth=401, status endpoint shape correct, PUT /api/game/state still accepts skills+gems and is backward-compatible without them). Frontend: forced gem_next_at via localStorage; single cyan gem appeared and STAYED single across +6s wait (no double-spawn); pointer-drag on the gem cell incremented HUD gems 10→11 and removed the gem; NO new gem appeared in the next 8s (5-min timer correctly restarted). AdMob stub: HUD 11→16 (+5), button switched to 9:59 cooldown and a second click did nothing (9:58). Settings panel renders correctly with EN/ES toggle (AJUSTES↔SETTINGS, Volumen efectos↔SFX volume, IDIOMA↔LANGUAGE) and volume slider is present (1 input[type=range]). Custom pickaxe cursor confirmed via getComputedStyle = url(\"data:image/svg+xml;utf8,<svg ...32x32...>\").",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Top nav after login", "issues": ["The 'Welcome back, miner.' toast renders pinned at the top of the viewport for ~3s and overlays the second row of the top-tab strip (RELICS/SKILLS/STORE/SET/STATS/AWARDS/WIKIA/TOP), intercepting real user clicks on those tabs until it fades. Consider rendering toasts in a bottom region on the mobile viewport or shifting the top nav below the toast container."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_gem_reward_ads.py",
+    "/app/test_reports/pytest/gem_reward_ads.xml"
+  ],
+  "action_items": [
+    "OPTIONAL: expose `window.__minadiction_master_gain` (or similar) from /app/frontend/src/lib/audio.js to make slider effect verifiable by e2e tests (the slider works visually, but cannot be asserted programmatically without it).",
+    "OPTIONAL UX: move/relocate the login welcome toast so it doesn't temporarily occlude the right-side tab row on the mobile-vertical layout."
+  ],
+  "critical_code_review_comments": [
+    "Game.jsx at 2032 lines exceeds the 700-line guideline — extract SettingsPanel/AdGemButton/SpawnLoop into separate modules.",
+    "Spawn loop at L259-313 correctly uses a single-gem gate (gemCount===0) and freezes gemNextAtRef to MAX_SAFE_INTEGER on spawn, then restores Date.now()+GEM_SPAWN_INTERVAL on collect at L324 — gem-accumulation bug is genuinely fixed.",
+    "Backend `POST /api/ads/reward/claim` is correct (atomic $inc + cooldown upsert) but uses HTTPException(429) with `detail='Cooldown active'` and exposes the cooldown only via `/api/ads/reward/status` — consider returning `seconds_left` in the 429 body too so clients don't need a second round-trip after a race.",
+    "Bearer-only auth + JWT 30d expiry stored in localStorage — acceptable for this game but no refresh-token rotation and no httpOnly cookie option; flag if the auth playbook requires it.",
+    "Mocked: AdMob web fallback (2s setTimeout) and Google Play purchase verification (`skipped_verification:true` when service-account JSON is absent) — both INTENTIONAL stubs per the request, documented in /app/backend/server.py."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_gem_reward_ads.py"
+  ],
+  "success_rate": { "backend": "100% (5/5 pytest)", "frontend": "100% on gem spawn/collect, AdMob credit & cooldown, settings i18n EN/ES, volume slider presence, pickaxe cursor" },
+  "test_credentials": "miner@test.com / miner123 (TestMiner) — existing JWT auth, no admin seed",
+  "seed_data_creation": "DB manipulation: deleted `ad_rewards` document for miner user between tests to reset 10-min cooldown so the happy-path could run. No other seed data injected.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Test file /app/backend/tests/test_gem_reward_ads.py covers /api/ads/reward/* and PUT /api/game/state skills+gems regression. To re-run the happy-path claim test without skip, first clear the user's ad_rewards doc: db.ad_rewards.delete_many({'_id': <user_id>}). Frontend gem-spawn validation pattern: localStorage.setItem('minadiction_gem_next_at', String(Date.now()+2500)); localStorage.removeItem('minadiction_gem_pending'); page.reload(); poll for svg.gem-pulse. To click the gem use pointer events (down+move+up) via page.mouse — plain .click() does NOT mine because the grid uses pointermove-while-down, not click. To click any tab in the top nav, prefer page.evaluate(\"document.querySelector('[data-testid=tab-X]').click()\") because the post-login welcome toast overlays the top strip for ~3s.",
+  "rca of the issue": "Original bug 'each time you collect a gem, 2 more spawn' was caused by an accumulating `gemPendingRef` counter that incremented every 5min independently of whether a gem was on the grid. New implementation in /app/frontend/src/pages/Game.jsx replaces it with a single `gemNextAtRef` timestamp gate: (a) spawn loop only emits a gem when wantGem && gemCount===0; (b) on spawn it sets the ref to MAX_SAFE_INTEGER (pause); (c) on collect via applyMine it resets the ref to Date.now()+GEM_SPAWN_INTERVAL — guaranteeing at most one gem on the grid and a fresh 5-min countdown after each pickup. Verified live: gem stayed 1 across +6s wait pre-collect, then 0 across +8s wait post-collect."
+}

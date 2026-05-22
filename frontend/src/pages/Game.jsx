@@ -11,7 +11,7 @@ import {
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
   SHOP_UPGRADES, SHOP_UPGRADE_KEYS, EXTRACTORS,
   RELICS, RELIC_KEYS, relicSellMultiplier, relicXpMultiplier, computeSellPrice, reservedFor, sellableAmount,
-  SKILLS, SKILL_KEYS, GEM_SPAWN_INTERVAL, GEM_MAX_ON_GRID,
+  SKILLS, SKILL_KEYS, GEM_SPAWN_INTERVAL,
   ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, nextMilestoneInfo,
   xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
 } from "../lib/gameConfig";
@@ -151,11 +151,20 @@ export default function Game() {
   // and the multiplier (e.g. 0.96 = 4% faster) captured at trigger time.
   const spawnBoostUntilRef = useRef(0);
   const spawnBoostMultRef = useRef(1);
-  // Gem auto-spawn: free gem every 5 minutes. State persisted in localStorage so a page refresh
-  // doesn't reset the 5-min countdown. If the grid is full or already has 2 gems when the timer
-  // fires, the spawn is queued as "pending" and triggers on the next free cell.
-  const gemNextAtRef = useRef(parseInt(localStorage.getItem("minadiction_gem_next_at") || "0", 10) || (Date.now() + GEM_SPAWN_INTERVAL));
-  const gemPendingRef = useRef(parseInt(localStorage.getItem("minadiction_gem_pending") || "0", 10) || 0);
+  // Gem auto-spawn: ONE free gem on the grid every 5 minutes (no accumulation).
+  // - `gemNextAtRef` = timestamp at which the next gem is allowed to spawn.
+  // - When a gem spawns, the timer is "paused" (set to Infinity) until the player collects it.
+  // - On collect, the timer is reset to (now + 5 minutes).
+  // Persisted in localStorage so a page refresh doesn't reset the 5-min countdown.
+  // Legacy `minadiction_gem_pending` key is cleared on mount to wipe any queued backlog from old builds.
+  const gemNextAtRef = useRef((() => {
+    try { localStorage.removeItem("minadiction_gem_pending"); } catch (_) {}
+    const stored = parseInt(localStorage.getItem("minadiction_gem_next_at") || "0", 10);
+    if (!stored) return Date.now() + GEM_SPAWN_INTERVAL;
+    // Clamp legacy values that are way in the past (would have spawned many gems): treat as "ready now".
+    if (stored < Date.now() - GEM_SPAWN_INTERVAL) return Date.now() + 5_000; // 5s grace
+    return stored;
+  })());
   // Skill timers (millis): activeUntil, readyAt
   const skillTimersRef = useRef({
     hitomania:    { activeUntil: 0, readyAt: 0 },
@@ -216,24 +225,11 @@ export default function Game() {
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
 
-  // Gem timer tick — advances pending count every second (idempotent: uses time-based math).
-  // Also drives the skill-bar timer pills via setSkillTick.
-  // Lives OUTSIDE the spawn setState callback so it isn't double-invoked by React strict mode.
+  // Skill-timer tick — drives the skill-bar timer pills via setSkillTick.
+  // (Gem timer is NOT advanced here anymore — it is evaluated directly in the spawn loop
+  // and reset on collect, so there is no accumulation.)
   useEffect(() => {
     const tick = () => {
-      const now = Date.now();
-      let changed = false;
-      while (now >= gemNextAtRef.current) {
-        gemPendingRef.current++;
-        gemNextAtRef.current += GEM_SPAWN_INTERVAL;
-        changed = true;
-      }
-      if (changed) {
-        try {
-          localStorage.setItem("minadiction_gem_next_at", String(gemNextAtRef.current));
-          localStorage.setItem("minadiction_gem_pending", String(gemPendingRef.current));
-        } catch (_) {}
-      }
       setSkillTick((t) => t + 1);
     };
     tick();
@@ -266,7 +262,7 @@ export default function Game() {
         const fortuneMult = SHOP_UPGRADES.fortune.multiplier(cur.upgrades.fortune || 0);
         const magicChance = SHOP_UPGRADES.magic_mine.chance(cur.upgrades.magic_mine || 0);
         // Decide outside setGrid: read refs (no mutation) → keeps setGrid pure for strict-mode.
-        const wantGem = gemPendingRef.current > 0;
+        const wantGem = Date.now() >= gemNextAtRef.current;
         let didSpawnGem = false;
         setGrid((g) => {
           const empties = [];
@@ -278,7 +274,8 @@ export default function Game() {
           if (empties.length === 0) return g;
           const idx = empties[Math.floor(Math.random() * empties.length)];
           const ng = g.slice();
-          if (wantGem && gemCount < GEM_MAX_ON_GRID) {
+          // Only ONE gem on the grid at a time — wait for the player to collect it.
+          if (wantGem && gemCount === 0) {
             ng[idx] = { kind: "gem", spawnedAt: Date.now() };
             didSpawnGem = true;
             return ng;
@@ -302,8 +299,9 @@ export default function Game() {
         });
         // Post-setState side-effects (run once even under strict mode)
         if (didSpawnGem) {
-          gemPendingRef.current = Math.max(0, gemPendingRef.current - 1);
-          try { localStorage.setItem("minadiction_gem_pending", String(gemPendingRef.current)); } catch (_) {}
+          // Pause the timer — the player must collect this gem before another one is scheduled.
+          gemNextAtRef.current = Number.MAX_SAFE_INTEGER;
+          try { localStorage.setItem("minadiction_gem_next_at", String(gemNextAtRef.current)); } catch (_) {}
           playMine("gem_spawn");
         }
         scheduleNext();
@@ -322,6 +320,9 @@ export default function Game() {
 
     // GEM cell: collect 1 gem (manual or auto both work), trigger gold flourish, no XP.
     if (cell.kind === "gem") {
+      // Reset the 5-min countdown for the NEXT gem now that this one has been picked up.
+      gemNextAtRef.current = Date.now() + GEM_SPAWN_INTERVAL;
+      try { localStorage.setItem("minadiction_gem_next_at", String(gemNextAtRef.current)); } catch (_) {}
       setGrid((prevG) => {
         if (!prevG[idx]) return prevG;
         const ng = prevG.slice();
