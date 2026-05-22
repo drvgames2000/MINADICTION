@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { ScatteredMinerals } from "../components/ScatteredMinerals";
+import { MinadictionTitle } from "../components/MinadictionTitle";
 import { toast } from "sonner";
 
 export default function Login() {
@@ -36,9 +37,8 @@ export default function Login() {
         data-testid="login-form"
       >
         <div className="space-y-2">
-          <p className="text-xs tracking-[0.4em] text-amber-300 font-mono">// ACCESS TERMINAL</p>
-          <h1 className="font-display text-5xl font-black text-white leading-none">MINADICTION</h1>
-          <p className="text-amber-200/70 font-mono text-[11px] tracking-widest mt-2">RE-ENTER THE MINE</p>
+          <MinadictionTitle />
+          <p className="text-amber-200/70 font-mono text-[11px] tracking-widest mt-2 text-center">RE-ENTER THE MINE</p>
         </div>
         <div className="space-y-3">
           <div>
