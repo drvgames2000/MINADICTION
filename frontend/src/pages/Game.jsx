@@ -132,10 +132,10 @@ export default function Game() {
       }
     };
     // Small delay so the click that OPENED the panel doesn't immediately close it
-    const t = setTimeout(() => document.addEventListener("mousedown", handler), 50);
+    const t = setTimeout(() => document.addEventListener("pointerdown", handler, true), 50);
     return () => {
       clearTimeout(t);
-      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("pointerdown", handler, true);
     };
   }, [infoPanel]);
   const [leaderboard, setLeaderboard] = useState([]);
@@ -147,8 +147,11 @@ export default function Game() {
   // and the multiplier (e.g. 0.96 = 4% faster) captured at trigger time.
   const spawnBoostUntilRef = useRef(0);
   const spawnBoostMultRef = useRef(1);
-  // Gem auto-spawn: free gem every 5 minutes; deferred if grid is full / 2 already on grid
-  const gemNextAtRef = useRef(Date.now() + 5 * 60 * 1000);
+  // Gem auto-spawn: free gem every 5 minutes. State persisted in localStorage so a page refresh
+  // doesn't reset the 5-min countdown. If the grid is full or already has 2 gems when the timer
+  // fires, the spawn is queued as "pending" and triggers on the next free cell.
+  const gemNextAtRef = useRef(parseInt(localStorage.getItem("minadiction_gem_next_at") || "0", 10) || (Date.now() + GEM_SPAWN_INTERVAL));
+  const gemPendingRef = useRef(parseInt(localStorage.getItem("minadiction_gem_pending") || "0", 10) || 0);
   // Skill timers (millis): activeUntil, readyAt
   const skillTimersRef = useRef({
     hitomania:    { activeUntil: 0, readyAt: 0 },
@@ -249,14 +252,32 @@ export default function Game() {
           if (empties.length === 0) return g;
           const idx = empties[Math.floor(Math.random() * empties.length)];
           const ng = g.slice();
-          // GEM spawn priority: if it's been ≥5 min since the last gem and we have <2 gems on grid,
-          // the very next free cell becomes a gem (regardless of mineral pick).
-          if (Date.now() >= gemNextAtRef.current && gemCount < GEM_MAX_ON_GRID) {
-            ng[idx] = { kind: "gem", spawnedAt: Date.now() };
-            gemNextAtRef.current = Date.now() + GEM_SPAWN_INTERVAL;
+          // GEM spawn priority: every GEM_SPAWN_INTERVAL ms one gem becomes due. If it can't spawn
+          // immediately (grid full / 2 already on grid) it queues in gemPendingRef and triggers as
+          // soon as a free cell is available. State persisted in localStorage so refresh-safe.
+          const now = Date.now();
+          // Advance the timer for every interval that has elapsed since the last due time.
+          while (now >= gemNextAtRef.current) {
+            gemPendingRef.current++;
+            gemNextAtRef.current += GEM_SPAWN_INTERVAL;
+          }
+          // Spawn a gem if any are pending AND we have headroom (< max on grid).
+          if (gemPendingRef.current > 0 && gemCount < GEM_MAX_ON_GRID) {
+            ng[idx] = { kind: "gem", spawnedAt: now };
+            gemPendingRef.current -= 1;
+            // Persist so refresh keeps the countdown
+            try {
+              localStorage.setItem("minadiction_gem_next_at", String(gemNextAtRef.current));
+              localStorage.setItem("minadiction_gem_pending", String(gemPendingRef.current));
+            } catch (_) {}
             playMine("gem_spawn"); // attention chime
             return ng;
           }
+          // Even if we didn't spawn a gem, persist the (possibly advanced) ref/pending
+          try {
+            localStorage.setItem("minadiction_gem_next_at", String(gemNextAtRef.current));
+            localStorage.setItem("minadiction_gem_pending", String(gemPendingRef.current));
+          } catch (_) {}
           // Otherwise a regular mineral spawn
           const mineralKey = pickMineral(cur.level, fortuneMult, magicChance);
           let rarityKey = pickRarity(cur.mineral_progress[mineralKey] || 0);
@@ -368,15 +389,14 @@ export default function Game() {
       let newExtractorCount = prev.hand_mine_count || {};
       if (!byAuto) {
         const exLvl = prev.extractors?.[mineralKey] || 0;
+        const cfg = EXTRACTORS[mineralKey];
         if (exLvl > 0) {
-          const cfg = EXTRACTORS[mineralKey];
           const prevCount = newExtractorCount[mineralKey] || 0;
           const nextCount = prevCount + 1;
           const triggers = Math.floor(nextCount / cfg.threshold);
           if (triggers > 0) {
             const bonus = triggers * cfg.effect * exLvl;
             newInv[mineralKey] += bonus;
-            // Milestone progress also benefits from extractor bonus.
             const bonusProgress = newMP[mineralKey] + bonus;
             newMP = { ...newMP, [mineralKey]: bonusProgress };
             newExtractorCount = { ...newExtractorCount, [mineralKey]: nextCount - triggers * cfg.threshold };
@@ -384,9 +404,12 @@ export default function Game() {
             newExtractorCount = { ...newExtractorCount, [mineralKey]: nextCount };
           }
         } else {
-          // Still tick the counter so it shows progress to the player once they unlock the extractor.
+          // Extractor not yet purchased: tick the counter for progress UI, but CAP it so it doesn't
+          // overflow past threshold (otherwise the bar shows full but never resets, and once the
+          // player buys the extractor they'd get a huge backlog bonus on the next mine).
           const prevCount = newExtractorCount[mineralKey] || 0;
-          newExtractorCount = { ...newExtractorCount, [mineralKey]: prevCount + 1 };
+          const next = Math.min(cfg.threshold, prevCount + 1);
+          newExtractorCount = { ...newExtractorCount, [mineralKey]: next };
         }
       }
       const newStats = {
@@ -765,33 +788,37 @@ export default function Game() {
         </div>
       )}
 
-      {/* Bottom-center info panel (triggered by clicking XP bar or inventory mineral) */}
+      {/* Info panel — appears at the bottom, ABOVE the grid (z-50). Click outside or × to close. */}
       {infoPanel && (
-        <div
-          ref={infoPanelRef}
-          className="info-panel z-50"
-          style={{ position: "fixed", left: "50%", bottom: "1.5rem", top: "auto", transform: "translateX(-50%)" }}
-          data-testid="info-panel"
-        >
-          <div className="flex items-center justify-between px-4 py-2 border-b border-amber-300/30 bg-amber-300/[0.06]">
-            <p className="font-display text-sm font-black text-amber-200 tracking-widest">{infoPanel.title}</p>
-            <button
-              onClick={() => setInfoPanel(null)}
-              className="text-white/60 hover:text-amber-300 font-mono text-base leading-none ml-4"
-              data-testid="info-panel-close"
-            >
-              ×
-            </button>
+        <>
+          {/* Transparent backdrop catches taps anywhere — pointerdown handler will close. */}
+          <div className="fixed inset-0 z-40" data-testid="info-panel-backdrop" />
+          <div
+            ref={infoPanelRef}
+            className="info-panel z-50"
+            style={{ position: "fixed", left: "50%", bottom: "1.5rem", top: "auto", transform: "translateX(-50%)" }}
+            data-testid="info-panel"
+          >
+            <div className="flex items-center justify-between px-4 py-2 border-b border-amber-300/30 bg-amber-300/[0.06]">
+              <p className="font-display text-sm font-black text-amber-200 tracking-widest">{infoPanel.title}</p>
+              <button
+                onClick={() => setInfoPanel(null)}
+                className="text-white/60 hover:text-amber-300 font-mono text-base leading-none ml-4"
+                data-testid="info-panel-close"
+              >
+                ×
+              </button>
+            </div>
+            <div className="px-4 py-3 space-y-1">
+              {infoPanel.rows.map(([label, value, color], i) => (
+                <div key={i} className="flex items-center justify-between gap-8 font-mono text-[11px]">
+                  <span className="text-white/50 uppercase tracking-widest">{label}</span>
+                  <span className="font-bold" style={color ? { color } : { color: "#FEF3C7" }}>{value}</span>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="px-4 py-3 space-y-1">
-            {infoPanel.rows.map(([label, value, color], i) => (
-              <div key={i} className="flex items-center justify-between gap-8 font-mono text-[11px]">
-                <span className="text-white/50 uppercase tracking-widest">{label}</span>
-                <span className="font-bold" style={color ? { color } : { color: "#FEF3C7" }}>{value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        </>
       )}
 
       {/* ─────────────── MOBILE-VERTICAL LAYOUT (top to bottom) ─────────────── */}

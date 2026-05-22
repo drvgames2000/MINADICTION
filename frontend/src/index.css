@@ -246,6 +246,7 @@ body {
 .info-panel {
     min-width: 320px;
     max-width: 90vw;
+    z-index: 60;
     background: linear-gradient(180deg, rgba(20,12,6,0.97), rgba(8,5,3,0.97));
     border: 1px solid rgba(252,211,77,0.55);
     box-shadow: 0 0 24px rgba(252,211,77,0.35), 0 8px 32px -8px rgba(0,0,0,0.8), inset 0 0 12px rgba(252,211,77,0.06);
