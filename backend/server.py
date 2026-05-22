@@ -84,6 +84,20 @@ class AuthResp(BaseModel):
 
 MINERAL_KEYS = ["coal", "copper", "iron", "silver", "gold", "platinum", "ruby", "emerald", "diamond", "mythril", "alexandrite", "blackopal"]
 RARITY_KEYS = ["common", "uncommon", "rare", "epic", "legendary", "mythic", "heroic", "divine", "ultimate"]
+
+# Mineral economy mirror (kept in sync with /app/frontend/src/lib/gameConfig.js).
+# Used by offline-mining computation. xp = base XP per unit (rarity multiplier x1 for offline).
+MINERAL_XP = {
+    "coal": 1, "copper": 2, "iron": 4, "silver": 8, "gold": 16, "platinum": 32,
+    "ruby": 64, "emerald": 128, "diamond": 256, "mythril": 512,
+    "alexandrite": 1024, "blackopal": 2048,
+}
+
+# Auto-mine intervals per level (ms). Index = level-1. Mirrors AUTOMINE_LEVELS.
+AUTOMINE_INTERVAL_MS = [10000, 9000, 8000, 7000, 6000, 5000, 4000, 3000, 2000, 1000]
+OFFLINE_SPEED_FACTOR = 0.25  # auto-miners run at 1/4 speed while the player is away.
+OFFLINE_MAX_HOURS = 24       # cap offline gains to 24 hours.
+
 DEFAULT_INVENTORY = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_PROGRESS = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_AUTOMINE = {k: 0 for k in MINERAL_KEYS}
@@ -119,8 +133,93 @@ def new_game_state(user_id: str) -> dict:
         "skills": dict(DEFAULT_SKILLS),
         "stats": {**DEFAULT_STATS, "rarity_mined": dict(DEFAULT_RARITY_MINED)},
         "achievements": [],
+        "last_seen_at": datetime.now(timezone.utc).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def _parse_iso(s: str) -> Optional[datetime]:
+    """Best-effort ISO-8601 → datetime (UTC). Returns None on failure."""
+    if not s:
+        return None
+    try:
+        # fromisoformat handles "+00:00" but not legacy "Z" suffix in some Pythons.
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def compute_offline_gains(state: dict) -> dict:
+    """Calculate inventory + XP gains while the player was offline.
+
+    Rules (per user feedback):
+    - Auto-miners run at 1/4 of their normal speed offline.
+    - Capped at OFFLINE_MAX_HOURS of wall-clock time.
+    - Only common rarity (no rarity multiplier).
+    - Does NOT touch the grid; pure inventory feed.
+
+    Returns dict { duration_secs, gains: {mineral_key: units}, total_units, total_xp }.
+    Empty `gains` means nothing accrued and the frontend should not show the modal.
+    """
+    last_seen = _parse_iso(state.get("last_seen_at")) or _parse_iso(state.get("updated_at"))
+    if not last_seen:
+        return {"duration_secs": 0, "gains": {}, "total_units": 0, "total_xp": 0}
+    now = datetime.now(timezone.utc)
+    delta = (now - last_seen).total_seconds()
+    if delta < 60:  # ignore < 1 minute (rapid refreshes shouldn't grant anything)
+        return {"duration_secs": 0, "gains": {}, "total_units": 0, "total_xp": 0}
+    capped = min(delta, OFFLINE_MAX_HOURS * 3600)
+    effective_ms = capped * 1000 * OFFLINE_SPEED_FACTOR  # 1/4 speed
+
+    automine = state.get("automine") or {}
+    gains: Dict[str, int] = {}
+    total_xp = 0
+    for mineral, level in automine.items():
+        try:
+            lvl = int(level)
+        except (TypeError, ValueError):
+            continue
+        if lvl <= 0 or mineral not in MINERAL_XP:
+            continue
+        interval = AUTOMINE_INTERVAL_MS[min(lvl, len(AUTOMINE_INTERVAL_MS)) - 1]
+        units = int(effective_ms // interval)
+        if units <= 0:
+            continue
+        gains[mineral] = units
+        total_xp += units * MINERAL_XP[mineral]
+    total_units = sum(gains.values())
+    return {
+        "duration_secs": int(capped),
+        "gains": gains,
+        "total_units": total_units,
+        "total_xp": total_xp,
+    }
+
+
+def apply_offline_gains(state: dict, summary: dict) -> dict:
+    """Mutates `state` in place, adding the offline gains to inventory + stats + XP.
+    Returns the mutated state.
+    """
+    if not summary or not summary.get("gains"):
+        return state
+    inv = dict(state.get("inventory") or {})
+    progress = dict(state.get("mineral_progress") or {})
+    stats = dict(state.get("stats") or {})
+    rarity_mined = dict(stats.get("rarity_mined") or {})
+    for k, units in summary["gains"].items():
+        inv[k] = int(inv.get(k, 0) or 0) + int(units)
+        progress[k] = int(progress.get(k, 0) or 0) + int(units)
+        rarity_mined["common"] = int(rarity_mined.get("common", 0) or 0) + int(units)
+    stats["total_mined"] = int(stats.get("total_mined", 0) or 0) + summary["total_units"]
+    stats["total_xp_earned"] = int(stats.get("total_xp_earned", 0) or 0) + summary["total_xp"]
+    stats["rarity_mined"] = rarity_mined
+    state["inventory"] = inv
+    state["mineral_progress"] = progress
+    state["stats"] = stats
+    state["xp"] = int(state.get("xp", 0) or 0) + summary["total_xp"]
+    # NOTE: we deliberately do NOT recompute `level` here — the frontend recomputes it
+    # from xp on every render and writes the value back via PUT. Avoids double-source-of-truth.
+    return state
 
 class GameStateIn(BaseModel):
     level: int
@@ -180,12 +279,43 @@ async def get_state(user: dict = Depends(get_current_user)):
         state = new_game_state(user["id"])
         await db.game_states.insert_one(state)
         state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0})
+
+    # Offline-mining: while the player was away, auto-miners run at 1/4 speed
+    # for up to 24h, producing only common-rarity minerals.
+    summary = compute_offline_gains(state)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if summary["total_units"] > 0:
+        apply_offline_gains(state, summary)
+        # Persist the delta + reset the seen marker so a refresh doesn't double-credit.
+        await db.game_states.update_one(
+            {"user_id": user["id"]},
+            {"$set": {
+                "inventory": state["inventory"],
+                "mineral_progress": state["mineral_progress"],
+                "stats": state["stats"],
+                "xp": state["xp"],
+                "last_seen_at": now_iso,
+            }},
+        )
+        state["last_seen_at"] = now_iso
+        state["offline_summary"] = summary
+    else:
+        # No gains — but still bump the seen marker so future calc starts from now.
+        await db.game_states.update_one(
+            {"user_id": user["id"]}, {"$set": {"last_seen_at": now_iso}}
+        )
+        state["last_seen_at"] = now_iso
+        state["offline_summary"] = None
     return state
 
 @api_router.put("/game/state")
 async def save_state(payload: GameStateIn, user: dict = Depends(get_current_user)):
     update_doc = payload.model_dump()
-    update_doc["updated_at"] = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    update_doc["updated_at"] = now_iso
+    # Refresh the offline-mining marker on every successful save so the gap is measured
+    # from the last meaningful client activity, not from the previous get_state.
+    update_doc["last_seen_at"] = now_iso
     await db.game_states.update_one(
         {"user_id": user["id"]},
         {"$set": update_doc},

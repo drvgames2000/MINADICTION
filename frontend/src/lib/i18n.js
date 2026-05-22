@@ -207,6 +207,18 @@ const DICT = {
     // ─── Gem on grid ────────────────────────────────────────
     "gem.collected": "¡Gema recogida! +1 ♦",
     "gem.next_in": "♦ próxima en {m}:{s}",
+
+    // ─── Offline mining welcome ─────────────────────────────
+    "offline.title": "¡BIENVENIDO DE VUELTA!",
+    "offline.subtitle": "Tus auto-mineros trabajaron mientras dormías",
+    "offline.away_for": "Ausente: {d}",
+    "offline.duration_h": "{h} h {m} min",
+    "offline.duration_m": "{m} min",
+    "offline.mined": "Minado mientras estabas fuera",
+    "offline.total_units": "{n} minerales en total",
+    "offline.total_xp": "+{n} XP",
+    "offline.rules": "Auto-mineros offline: ¼ velocidad, solo comunes, máx. 24 h. Sin afectar el tablero.",
+    "offline.claim": "RECOGER Y CONTINUAR",
   },
 
   en: {
@@ -406,6 +418,18 @@ const DICT = {
     // ─── Gem on grid ────────────────────────────────────────
     "gem.collected": "Gem collected! +1 ♦",
     "gem.next_in": "♦ next in {m}:{s}",
+
+    // ─── Offline mining welcome ─────────────────────────────
+    "offline.title": "WELCOME BACK!",
+    "offline.subtitle": "Your auto-miners kept working while you were away",
+    "offline.away_for": "Away for: {d}",
+    "offline.duration_h": "{h} h {m} min",
+    "offline.duration_m": "{m} min",
+    "offline.mined": "Mined while you were away",
+    "offline.total_units": "{n} minerals total",
+    "offline.total_xp": "+{n} XP",
+    "offline.rules": "Offline auto-miners: ¼ speed, common rarity only, max 24 h. Grid unaffected.",
+    "offline.claim": "CLAIM & CONTINUE",
   },
 };
 

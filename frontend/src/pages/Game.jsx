@@ -4,6 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
 import * as playBilling from "../lib/playBilling";
 import * as admob from "../lib/admob";
+import { OfflineSummaryModal } from "../components/OfflineSummaryModal";
 import { t as tr, getLocale, setLocale, useLocale, tMineral, tRarity } from "../lib/i18n";
 import { setSfxVolume, getSfxVolume, setMuted, getMuted } from "../lib/audio";
 import {
@@ -178,13 +179,20 @@ export default function Game() {
     super_value:  { activeUntil: 0, readyAt: 0 },
   });
   const [skillTick, setSkillTick] = useState(0); // forces re-render every second for timers/UI
+  const [offlineSummary, setOfflineSummary] = useState(null); // welcome-back modal payload
   stateRef.current = state;
   gridRef.current = grid;
 
-  // Load state on mount
+  // Load state on mount. If the backend reports offline mining gains, capture them
+  // for the welcome-back modal (it is shown once per session).
   useEffect(() => {
     if (!user) return;
-    api.get("/game/state").then(({ data }) => setState(ensureFields(data)));
+    api.get("/game/state").then(({ data }) => {
+      setState(ensureFields(data));
+      if (data?.offline_summary && data.offline_summary.total_units > 0) {
+        setOfflineSummary(data.offline_summary);
+      }
+    });
   }, [user]);
 
   // Background music — autostart on the first user gesture (Web Audio policy)
@@ -359,15 +367,20 @@ export default function Game() {
           // Regular mineral spawn
           const mineralKey = pickMineral(cur.level, fortuneMult, magicChance);
           let rarityKey = pickRarity(cur.mineral_progress[mineralKey] || 0);
-          // Hitomanía (skill): chance to upgrade rarity by one tier
+          // Hitomanía (skill): chance to upgrade rarity by one tier — but capped at the
+          // highest rarity ALREADY UNLOCKED for that specific mineral, never beyond.
+          // (Previous version used a wrong RARITY id list and ignored the unlock cap.)
           const hm = skillTimersRef.current.hitomania;
           const hmLvl = cur.skills?.hitomania || 0;
           if (hmLvl > 0 && Date.now() < hm.activeUntil) {
             const chance = SKILLS.hitomania.effectAt(hmLvl);
             if (Math.random() < chance) {
-              const order = ["common", "uncommon", "rare", "epic", "legendary", "mythical", "ethereal", "celestial", "primordial"];
-              const ix = order.indexOf(rarityKey);
-              if (ix >= 0 && ix < order.length - 1) rarityKey = order[ix + 1];
+              const order = RARITIES.map((r) => r.id);   // canonical order
+              const curIx = order.indexOf(rarityKey);
+              const maxIx = unlockedMilestones(cur.mineral_progress[mineralKey] || 0);
+              if (curIx >= 0 && curIx < maxIx) {
+                rarityKey = order[curIx + 1];
+              }
             }
           }
           ng[idx] = { mineral: mineralKey, rarity: rarityKey, spawnedAt: Date.now() };
@@ -861,17 +874,24 @@ export default function Game() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden game-bg text-white font-body relative">
+      {offlineSummary && (
+        <OfflineSummaryModal
+          summary={offlineSummary}
+          onClose={() => setOfflineSummary(null)}
+        />
+      )}
+
       <SparkLayer sparks={sparks} onDone={(id) => setSparks((s) => s.filter((x) => x.id !== id))} />
 
       {levelUpFlash && (
         <div className="fixed inset-0 z-40 flex items-center justify-center pointer-events-none">
           <div className="absolute inset-0 bg-amber-300/10 animate-pulse" />
           <div className="relative text-center level-up-anim">
-            <p className="text-amber-300 font-mono tracking-[0.4em] text-sm">// LEVEL UP</p>
-            <h2 className="font-display text-7xl font-black text-white mt-2">LV {levelUpFlash.level}</h2>
+            <p className="text-amber-300 font-mono tracking-[0.4em] text-sm">{getLocale() === "es" ? "// SUBES DE NIVEL" : "// LEVEL UP"}</p>
+            <h2 className="font-display text-7xl font-black text-white mt-2">{tr("common.lv")} {levelUpFlash.level}</h2>
             {levelUpFlash.mineral && (
               <p className="font-mono text-white/80 mt-2 uppercase tracking-widest">
-                Unlocked: {MINERALS[levelUpFlash.mineral].name}
+                {getLocale() === "es" ? "Desbloqueado" : "Unlocked"}: {tMineral(levelUpFlash.mineral)}
               </p>
             )}
           </div>
