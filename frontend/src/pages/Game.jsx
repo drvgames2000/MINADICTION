@@ -231,12 +231,13 @@ export default function Game() {
       const newUnlocked = unlockedMilestones(newProgress);
 
       const newInv = { ...prev.inventory, [mineralKey]: (prev.inventory[mineralKey] || 0) + yieldAmt };
-      const newMP = { ...prev.mineral_progress, [mineralKey]: newProgress };
+      let newMP = { ...prev.mineral_progress, [mineralKey]: newProgress };
       const newRM = { ...prev.stats.rarity_mined, [rarityKey]: (prev.stats.rarity_mined[rarityKey] || 0) + 1 };
 
       // EXTRACTOR bonus: only on MANUAL mining. Each manual cell = 1 toward the per-mineral counter,
       // regardless of rarity. When the counter crosses the threshold, award (effect × level) extra
-      // units for every threshold passed. Counter keeps the remainder.
+      // units for every threshold passed. Counter keeps the remainder. Extractor bonus units DO
+      // count toward milestone (hito) progress.
       let newExtractorCount = prev.hand_mine_count || {};
       if (!byAuto) {
         const exLvl = prev.extractors?.[mineralKey] || 0;
@@ -248,6 +249,9 @@ export default function Game() {
           if (triggers > 0) {
             const bonus = triggers * cfg.effect * exLvl;
             newInv[mineralKey] += bonus;
+            // Milestone progress also benefits from extractor bonus.
+            const bonusProgress = newMP[mineralKey] + bonus;
+            newMP = { ...newMP, [mineralKey]: bonusProgress };
             newExtractorCount = { ...newExtractorCount, [mineralKey]: nextCount - triggers * cfg.threshold };
           } else {
             newExtractorCount = { ...newExtractorCount, [mineralKey]: nextCount };
