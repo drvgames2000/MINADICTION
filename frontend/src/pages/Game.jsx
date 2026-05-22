@@ -103,7 +103,10 @@ export default function Game() {
   const [grid, setGrid] = useState(emptyGrid);
   const [sparks, setSparks] = useState([]);
   const [levelUpFlash, setLevelUpFlash] = useState(null);
-  const [tab, setTab] = useState(null);
+  // Default open tab is "inventory" so the panel area is never empty (which used
+  // to leave a big visual gap mid-screen). The player can still close it by
+  // tapping the same tab again — the IDLE hint state remains supported.
+  const [tab, setTab] = useState("inventory");
   const [infoPanel, setInfoPanel] = useState(null);
   const infoPanelRef = useRef(null);
   const gridContainerRef = useRef(null);
@@ -113,14 +116,13 @@ export default function Game() {
     const recalc = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      // Layout reserves (vertical stack):
-      //   top menu (~38), mini inventory (~24), skills bar (~28), borders (~6) → ~96px fixed chrome
-      //   panel area: at least 140px so menus are usable
-      // Grid width: min(viewport width - 16px padding, 360px) → keeps it touch-friendly on phone
-      // Grid height: min(width, viewportHeight - chrome - panelMin)
-      const maxW = Math.min(w - 12, 420);
-      const chrome = 38 + 24 + 28 + 6;
-      const minPanelH = 160;
+      // Layout chrome estimate (vertical stack):
+      //   top menu (~38), skills bar (~32), mini-inv (~24), HUD line (~28), borders (~6) → ~128px
+      // Panel area can take up to 55vh but the spacer between it and the bottom block
+      // absorbs leftovers, so the grid is sized purely by viewport - chrome.
+      const maxW = Math.min(w - 12, 480);
+      const chrome = 38 + 32 + 24 + 28 + 6;
+      const minPanelH = 60;   // a single-line "// IDLE" hint
       const maxH = h - chrome - minPanelH;
       const side = Math.max(180, Math.min(maxW, maxH));
       setGridSize(side);
@@ -974,21 +976,22 @@ export default function Game() {
           </div>
         </nav>
 
-        {/* 2 · PANEL AREA (only space available for menu contents; internal scroll only) */}
+        {/* 2 · PANEL AREA — auto height (capped at 55vh) so the empty space sits at the
+             bottom of the panel area as a flex-1 spacer right above the bottom block, not
+             as a huge gap between sections. */}
         <section
-          className="flex-1 min-h-0 overflow-hidden border-b border-amber-300/15 bg-black/30 mini-panel-area"
+          className="shrink-0 min-h-0 overflow-hidden border-b border-amber-300/15 bg-black/30 mini-panel-area"
+          style={{ maxHeight: "55vh" }}
           data-testid="panel-area"
         >
           <div className="h-full overflow-y-auto p-1.5">
             {tab === null && (
-              <div className="h-full flex items-center justify-center text-center px-4">
-                <div className="space-y-1">
-                  <p className="font-mono text-[10px] tracking-[0.3em] text-amber-200/60">{tr("common.idle")}</p>
-                  <p className="font-mono text-[9.5px] text-white/40 leading-relaxed">
-                    {tr("common.idle_hint")}
-                  </p>
-                </div>
-              </div>
+              <p
+                className="font-mono text-[9px] text-amber-200/40 tracking-[0.3em] text-center py-1"
+                data-testid="panel-idle-hint"
+              >
+                {tr("common.idle")} · {tr("common.idle_hint")}
+              </p>
             )}
             {tab === "inventory" && <InventoryPanel state={state} onPickMineral={(rows, title) => setInfoPanel({ title, rows })} />}
             {tab === "sell"      && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} onToggleLock={toggleLock} />}
@@ -1005,6 +1008,11 @@ export default function Game() {
             {tab === "leaders"   && <LeaderboardPanel rows={leaderboard} me={user} />}
           </div>
         </section>
+
+        {/* Flex spacer — eats any leftover vertical space so the bottom block
+             (skills bar → mini-inv → HUD → grid) sticks to the bottom edge of
+             the screen even when the panel is closed. */}
+        <div className="flex-1 min-h-0" aria-hidden="true" />
 
         {/* 3 · ACTIVE-SKILLS BAR (small, just above mini-inventory) */}
         <SkillsActionBar state={state} onActivate={activateSkill} timers={skillTimersRef.current} tick={skillTick} />
