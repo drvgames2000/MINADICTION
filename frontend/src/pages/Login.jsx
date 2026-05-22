@@ -3,9 +3,11 @@ import { Link, useNavigate, Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { ScatteredMinerals } from "../components/ScatteredMinerals";
 import { MinadictionTitle } from "../components/MinadictionTitle";
+import { t as tr, useLocale } from "../lib/i18n";
 import { toast } from "sonner";
 
 export default function Login() {
+  useLocale();
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -20,10 +22,10 @@ export default function Login() {
     const res = await login(email, password);
     setBusy(false);
     if (res.ok) {
-      toast.success("Welcome back, miner.");
+      toast.success(tr("auth.welcome_back"));
       navigate("/play");
     } else {
-      toast.error(res.error || "Login failed");
+      toast.error(res.error || tr("auth.login_failed"));
     }
   };
 
@@ -38,11 +40,11 @@ export default function Login() {
       >
         <div className="space-y-2">
           <MinadictionTitle />
-          <p className="text-amber-200/70 font-mono text-[11px] tracking-widest mt-2 text-center">RE-ENTER THE MINE</p>
+          <p className="text-amber-200/70 font-mono text-[11px] tracking-widest mt-2 text-center">{tr("auth.login_subtitle")}</p>
         </div>
         <div className="space-y-3">
           <div>
-            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Email</label>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">{tr("auth.email")}</label>
             <input
               type="email"
               required
@@ -53,7 +55,7 @@ export default function Login() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Password</label>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">{tr("auth.password")}</label>
             <input
               type="password"
               required
@@ -70,15 +72,15 @@ export default function Login() {
           className="w-full py-3 bg-amber-300 text-black font-display font-bold uppercase tracking-widest hover:bg-amber-200 transition-colors disabled:opacity-50"
           data-testid="login-submit"
         >
-          {busy ? "Connecting…" : "Descend"}
+          {busy ? tr("auth.connecting") : tr("auth.descend")}
         </button>
         <p className="text-center text-sm text-white/60 font-mono">
-          New miner?{" "}
-          <Link to="/register" className="text-amber-300 hover:underline" data-testid="login-register-link">Register here</Link>
+          {tr("auth.new_miner")}{" "}
+          <Link to="/register" className="text-amber-300 hover:underline" data-testid="login-register-link">{tr("auth.register_here")}</Link>
         </p>
         <p className="text-center text-[10px] text-white/35 font-mono">
           <Link to="/privacy" className="hover:text-amber-300/70 underline-offset-2 hover:underline" data-testid="login-privacy-link">
-            Política de privacidad
+            {tr("auth.privacy_policy")}
           </Link>
         </p>
       </form>

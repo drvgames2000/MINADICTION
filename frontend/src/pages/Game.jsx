@@ -4,7 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
 import * as playBilling from "../lib/playBilling";
 import * as admob from "../lib/admob";
-import { t as tr, getLocale, setLocale, useLocale } from "../lib/i18n";
+import { t as tr, getLocale, setLocale, useLocale, tMineral, tRarity } from "../lib/i18n";
 import { setSfxVolume, getSfxVolume, setMuted, getMuted } from "../lib/audio";
 import {
   startMusic, stopMusic, isMusicEnabled, setMusicEnabled,
@@ -31,22 +31,23 @@ const TOTAL_CELLS = GRID_SIZE * GRID_SIZE;
 const SPAWN_INTERVAL = 1000;
 
 // Tab definitions split between left & right rails. Icons are unicode glyphs to keep bundle tiny.
+// Labels resolve to localized strings via the i18n t() helper at render time.
 const LEFT_TABS = [
-  { id: "inventory", label: "Inv",   icon: "▤"  },
-  { id: "sell",      label: "Sell",  icon: "$"  },
-  { id: "shop",      label: "Shop",  icon: "⚒"  },
-  { id: "auto",      label: "Auto",  icon: "⚙"  },
-  { id: "hitos",     label: "Hitos", icon: "✦"  },
+  { id: "inventory", labelKey: "tab.inventory", icon: "▤"  },
+  { id: "sell",      labelKey: "tab.sell",      icon: "$"  },
+  { id: "shop",      labelKey: "tab.shop",      icon: "⚒"  },
+  { id: "auto",      labelKey: "tab.auto",      icon: "⚙"  },
+  { id: "hitos",     labelKey: "tab.hitos",     icon: "✦"  },
 ];
 const RIGHT_TABS = [
-  { id: "relics",    label: "Relics",  icon: "◆" },
-  { id: "skills",    label: "Skills",  icon: "✦" },
-  { id: "store",     label: "Store",   icon: "♦" },
-  { id: "settings",  label: "Set",     icon: "⚙" },
-  { id: "stats",     label: "Stats",   icon: "Σ" },
-  { id: "awards",    label: "Awards",  icon: "★" },
-  { id: "wikia",     label: "Wikia",   icon: "?" },
-  { id: "leaders",   label: "Top",     icon: "⬆" },
+  { id: "relics",    labelKey: "tab.relics",    icon: "◆" },
+  { id: "skills",    labelKey: "tab.skills",    icon: "✦" },
+  { id: "store",     labelKey: "tab.store",     icon: "♦" },
+  { id: "settings",  labelKey: "tab.settings",  icon: "⚙" },
+  { id: "stats",     labelKey: "tab.stats",     icon: "Σ" },
+  { id: "awards",    labelKey: "tab.awards",    icon: "★" },
+  { id: "wikia",     labelKey: "tab.wikia",     icon: "?" },
+  { id: "leaders",   labelKey: "tab.leaders",   icon: "⬆" },
 ];
 
 function emptyGrid() { return new Array(TOTAL_CELLS).fill(null); }
@@ -95,6 +96,7 @@ function ensureFields(state) {
 }
 
 export default function Game() {
+  useLocale(); // re-render whole Game tree on locale change (ES ↔ EN)
   const { user, logout, loading } = useAuth();
   const [state, setState] = useState(null);
   const [grid, setGrid] = useState(emptyGrid);
@@ -358,7 +360,7 @@ export default function Game() {
         setSparks((s) => [...s, makeSpark(sparkX, sparkY, "#22D3EE")]);
       }
       setState((prev) => prev ? { ...prev, gems: (prev.gems || 0) + 1 } : prev);
-      toast.success("Gem collected! +1 ♦");
+      toast.success(tr("gem.collected"));
       return;
     }
 
@@ -470,13 +472,11 @@ export default function Game() {
         playLevelUp();
       }
       if (wasUnderAutomine && newXp >= AUTOMINE_UNLOCK_XP) {
-        toast.success("Auto-mining unlocked!", { description: "Visit the Auto tab to start automating." });
+        toast.success(tr("auto.unlocked"), { description: tr("auto.visit_tab") });
       }
       if (newUnlocked > prevUnlocked) {
         const newR = RARITIES[newUnlocked];
-        toast.success(`${mineral.name}: ${newR.name} unlocked!`, {
-          description: `New rarity may appear when mining ${mineral.name}.`,
-        });
+        toast.success(tr("hitos.rarity_unlocked", { mineral: tMineral(mineralKey), rarity: tRarity(newR.id) }));
       }
 
       const next = {
@@ -490,7 +490,7 @@ export default function Game() {
       };
       const earned = ACHIEVEMENTS.filter((a) => !next.achievements.includes(a.id) && a.check(next));
       if (earned.length) {
-        earned.forEach((a) => toast.success(`Achievement: ${a.name}`, { description: a.desc }));
+        earned.forEach((a) => toast.success(tr("awards.unlocked_full", { name: a.name }), { description: a.desc }));
         next.achievements = [...next.achievements, ...earned.map((a) => a.id)];
       }
       return next;
@@ -618,17 +618,17 @@ export default function Game() {
   const sellQty = (key, qty) => {
     setState((prev) => {
       const maxSellable = sellableAmount(prev, key);
-      if (prev.sell_locks?.[key]) { toast.error(`${MINERALS[key].name} is locked`); return prev; }
+      if (prev.sell_locks?.[key]) { toast.error(tr("market.locked_toast", { name: tMineral(key) })); return prev; }
       const sellN = Math.min(qty, maxSellable);
       if (sellN <= 0) {
         const reserved = reservedFor(prev, key);
         if (reserved > 0 && (prev.inventory[key] || 0) <= reserved) {
-          toast.error(`Reserved for relic crafting`);
+          toast.error(tr("market.reserved"));
         }
         return prev;
       }
       const earned = computeSellPrice(prev, key, sellN);
-      toast.success(`Sold ${fmt(sellN)} × ${MINERALS[key].name}`, { description: `+${fmt(earned)} coins` });
+      toast.success(tr("market.sold", { n: fmt(sellN), name: tMineral(key) }), { description: tr("market.coins_earned", { n: fmt(earned) }) });
       return {
         ...prev,
         coins: prev.coins + earned,
@@ -652,10 +652,10 @@ export default function Game() {
         newInv[key] = have - sellable;
       }
       if (total <= 0) {
-        toast.error("Nothing sellable (check locks / reserved)");
+        toast.error(tr("market.nothing"));
         return prev;
       }
-      toast.success(`Sold everything sellable`, { description: `+${fmt(total)} coins` });
+      toast.success(tr("market.sold_all"), { description: tr("market.coins_earned", { n: fmt(total) }) });
       return {
         ...prev,
         coins: prev.coins + total,
@@ -683,7 +683,7 @@ export default function Game() {
       // Check affordability
       for (const [k, amt] of Object.entries(cost)) {
         if ((prev.inventory[k] || 0) < amt) {
-          toast.error(`Need ${fmt(amt)} ${MINERALS[k].name}`);
+          toast.error(`${tr("relics.need_materials")}: ${fmt(amt)} ${tMineral(k)}`);
           return prev;
         }
       }
@@ -692,7 +692,7 @@ export default function Game() {
       for (const [k, amt] of Object.entries(cost)) {
         newInv[k] = (newInv[k] || 0) - amt;
       }
-      toast.success(`${cfg.name} → Lv ${toLevel}`);
+      toast.success(`${cfg.name} → ${tr("common.lv")} ${toLevel}`);
       return {
         ...prev,
         inventory: newInv,
@@ -704,14 +704,14 @@ export default function Game() {
   const buyAutomine = (key) => {
     setState((prev) => {
       if (prev.xp < AUTOMINE_UNLOCK_XP) {
-        toast.error("Auto-mining locked until 100K XP");
+        toast.error(tr("auto.locked"));
         return prev;
       }
       const lvl = prev.automine[key] || 0;
       if (lvl >= AUTOMINE_MAX_LEVEL) return prev;
       const cfg = AUTOMINE_LEVELS[lvl];
-      if (prev.coins < cfg.cost) { toast.error("Not enough coins"); return prev; }
-      toast.success(`${MINERALS[key].name} auto-mine Lv ${lvl + 1}`);
+      if (prev.coins < cfg.cost) { toast.error(tr("shop.need_coins")); return prev; }
+      toast.success(tr("auto.lv_up", { name: tMineral(key), lvl: lvl + 1 }));
       return {
         ...prev,
         coins: prev.coins - cfg.cost,
@@ -726,8 +726,8 @@ export default function Game() {
       const lvl = prev.upgrades[key] || 0;
       if (lvl >= cfg.maxLevel) return prev;
       const cost = cfg.cost(lvl);
-      if (prev.coins < cost) { toast.error("Not enough coins"); return prev; }
-      toast.success(`${cfg.name} → Lv ${lvl + 1}`);
+      if (prev.coins < cost) { toast.error(tr("shop.need_coins")); return prev; }
+      toast.success(tr("shop.lv_up", { name: cfg.name, lvl: lvl + 1 }));
       return {
         ...prev,
         coins: prev.coins - cost,
@@ -741,8 +741,8 @@ export default function Game() {
       const cfg = EXTRACTORS[mineralKey];
       const lvl = prev.extractors?.[mineralKey] || 0;
       const cost = cfg.cost(lvl);
-      if (prev.coins < cost) { toast.error("Not enough coins"); return prev; }
-      toast.success(`${cfg.name} → Lv ${lvl + 1}`);
+      if (prev.coins < cost) { toast.error(tr("shop.need_coins")); return prev; }
+      toast.success(tr("shop.lv_up", { name: cfg.name, lvl: lvl + 1 }));
       return {
         ...prev,
         coins: prev.coins - cost,
@@ -758,8 +758,8 @@ export default function Game() {
       const lvl = prev.skills?.[skillId] || 0;
       if (lvl >= cfg.maxLevel) return prev;
       const cost = lvl === 0 ? cfg.unlockCost : cfg.nextLevelCost(lvl);
-      if ((prev.gems || 0) < cost) { toast.error("Not enough gems"); return prev; }
-      toast.success(`${cfg.name} → Lv ${lvl + 1}`);
+      if ((prev.gems || 0) < cost) { toast.error(tr("skills.not_enough_gems")); return prev; }
+      toast.success(tr("shop.lv_up", { name: cfg.name, lvl: lvl + 1 }));
       return {
         ...prev,
         gems: prev.gems - cost,
@@ -771,21 +771,21 @@ export default function Game() {
     const s = stateRef.current;
     if (!s) return;
     const lvl = s.skills?.[skillId] || 0;
-    if (lvl === 0) { toast.error("Skill locked"); return; }
+    if (lvl === 0) { toast.error(tr("skills.locked")); return; }
     const t = skillTimersRef.current[skillId];
     const now = Date.now();
-    if (now < t.activeUntil) { toast.message("Already active"); return; }
-    if (now < t.readyAt) { toast.error("On cooldown"); return; }
+    if (now < t.activeUntil) { toast.message(tr("skills.active")); return; }
+    if (now < t.readyAt) { toast.error(tr("skills.cooldown_active")); return; }
     const cfg = SKILLS[skillId];
     t.activeUntil = now + cfg.duration;
     t.readyAt = t.activeUntil + cfg.cooldown;
     setSkillTick((x) => x + 1);
-    toast.success(`${cfg.name} activated!`);
+    toast.success(`${cfg.name} ${getLocale() === "es" ? "activada" : "activated"}!`);
   };
 
-  if (loading) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">Loading…</div>;
+  if (loading) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">{getLocale() === "es" ? "Cargando…" : "Loading…"}</div>;
   if (user === false) return <Navigate to="/login" replace />;
-  if (!state) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">Synchronizing mine…</div>;
+  if (!state) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">{getLocale() === "es" ? "Sincronizando mina…" : "Synchronizing mine…"}</div>;
 
   const xpReqCur = LEVEL_THRESHOLDS[state.level];
   const xpReqNext = xpForNext(state.level);
@@ -876,6 +876,7 @@ export default function Game() {
             </div>
             {[...LEFT_TABS, ...RIGHT_TABS].map((t) => {
               const isActive = tab === t.id;
+              const label = tr(t.labelKey);
               return (
                 <button
                   key={t.id}
@@ -885,11 +886,11 @@ export default function Game() {
                       ? "border-amber-300 bg-amber-300 text-black"
                       : "border-amber-300/15 bg-black/40 text-amber-100/80 hover:text-amber-300 hover:border-amber-300/50"
                   }`}
-                  title={t.label}
+                  title={label}
                   data-testid={`tab-${t.id}`}
                 >
                   <span className="text-[12px] leading-none">{t.icon}</span>
-                  <span className="font-mono text-[8.5px] uppercase tracking-widest leading-none">{t.label}</span>
+                  <span className="font-mono text-[8.5px] uppercase tracking-widest leading-none">{label}</span>
                 </button>
               );
             })}
@@ -898,7 +899,7 @@ export default function Game() {
               className="ml-auto px-1.5 py-0.5 border border-white/15 hover:border-amber-300 hover:text-amber-300 font-mono text-[8.5px] uppercase tracking-widest transition-colors"
               data-testid="logout-btn"
             >
-              Out
+              {tr("common.out")}
             </button>
           </div>
         </nav>
@@ -912,9 +913,9 @@ export default function Game() {
             {tab === null && (
               <div className="h-full flex items-center justify-center text-center px-4">
                 <div className="space-y-1">
-                  <p className="font-mono text-[10px] tracking-[0.3em] text-amber-200/60">// IDLE</p>
+                  <p className="font-mono text-[10px] tracking-[0.3em] text-amber-200/60">{tr("common.idle")}</p>
                   <p className="font-mono text-[9.5px] text-white/40 leading-relaxed">
-                    Tap any tab above to open it here.<br />Tap the same tab again to close.
+                    {tr("common.idle_hint")}
                   </p>
                 </div>
               </div>
@@ -952,7 +953,7 @@ export default function Game() {
                 <div
                   key={mk}
                   className={`flex items-center gap-1 ${unlocked ? "opacity-100" : "opacity-30"} shrink-0`}
-                  title={m.name}
+                  title={tMineral(mk)}
                   data-testid={`mini-inv-${mk}`}
                 >
                   <MineralIcon mineral={mk} size={12} />
@@ -1085,16 +1086,16 @@ function SellPanel({ state, onSell, onSellAll, onToggleLock }) {
     return acc + computeSellPrice(state, k, sellable);
   }, 0);
   return (
-    <Panel title="MARKET">
+    <Panel title={tr("panel.market")}>
       <button
         onClick={onSellAll}
         disabled={totalValue <= 0}
         className="w-full mb-3 py-2 border border-amber-300/60 bg-amber-300/20 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/20 disabled:hover:text-white font-display font-bold text-xs tracking-widest"
         data-testid="sell-all-btn"
       >
-        SELL ALL · +{fmt(totalValue)}
+        {tr("market.sell_all")} · +{fmt(totalValue)}
       </button>
-      <p className="font-mono text-[10px] text-white/40 mb-2">Padlock blocks a mineral from selling.</p>
+      <p className="font-mono text-[10px] text-white/40 mb-2">{getLocale() === "es" ? "El candado impide vender un mineral." : "Padlock blocks a mineral from selling."}</p>
       <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
         {MINERAL_ORDER.map((key) => {
           const milestone = unlockedMilestones(state.mineral_progress[key] || 0);
@@ -1137,13 +1138,13 @@ function SellRow({ mineralKey, mineral, count, rarity, priceMult = 1, reserved =
           <button
             onClick={() => onToggleLock(mineralKey)}
             className={`text-base leading-none px-1 ${locked ? "text-rose-400 hover:text-rose-300" : "text-emerald-300 hover:text-emerald-200"}`}
-            title={locked ? "Locked — click to unlock" : "Unlocked — click to lock"}
+            title={locked ? (getLocale() === "es" ? "Bloqueado — clic para desbloquear" : "Locked — click to unlock") : (getLocale() === "es" ? "Desbloqueado — clic para bloquear" : "Unlocked — click to lock")}
             data-testid={`lock-${mineralKey}`}
           >
             {locked ? "🔒" : "🔓"}
           </button>
           <MineralIcon mineral={mineralKey} size={18} rarity={rarity} />
-          <p className="font-mono text-xs uppercase truncate">{mineral.name}</p>
+          <p className="font-mono text-xs uppercase truncate">{tMineral(mineralKey)}</p>
         </div>
         <p className="font-mono text-[10px] text-white/40">{unitDisplay}/u · {fmt(count)}{reserved > 0 ? ` (−${fmt(reserved)})` : ""}</p>
       </div>
@@ -1174,7 +1175,7 @@ function SellRow({ mineralKey, mineral, count, rarity, priceMult = 1, reserved =
           className="px-2 py-1 border border-amber-300/50 bg-amber-300/10 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/10 disabled:hover:text-white font-mono text-[10px] tracking-widest"
           data-testid={`sell-${mineralKey}`}
         >
-          SELL +{fmt(earned)}
+          {getLocale() === "es" ? "VENDER" : "SELL"} +{fmt(earned)}
         </button>
       </div>
     </div>
@@ -1186,10 +1187,10 @@ function AutoMinePanel({ state, onBuy }) {
   if (locked) {
     const pct = Math.min(100, (state.xp / AUTOMINE_UNLOCK_XP) * 100);
     return (
-      <Panel title="AUTO-MINE">
+      <Panel title={tr("panel.automine")}>
         <div className="space-y-3 py-4 text-center">
-          <p className="font-display text-2xl text-amber-300/70">LOCKED</p>
-          <p className="font-mono text-[11px] text-white/60">Reach <span className="text-amber-300">100K XP</span> to unlock automated mining.</p>
+          <p className="font-display text-2xl text-amber-300/70">{tr("common.locked")}</p>
+          <p className="font-mono text-[11px] text-white/60">{tr("auto.locked")}</p>
           <div className="h-2 bg-white/10 overflow-hidden">
             <div className="h-full bg-gradient-to-r from-amber-300 to-pink-500 transition-all" style={{ width: `${pct}%` }} />
           </div>
@@ -1199,8 +1200,8 @@ function AutoMinePanel({ state, onBuy }) {
     );
   }
   return (
-    <Panel title="AUTO-MINE">
-      <p className="font-mono text-[10px] text-white/40 mb-2">Auto-mines this resource on the grid.</p>
+    <Panel title={tr("panel.automine")}>
+      <p className="font-mono text-[10px] text-white/40 mb-2">{getLocale() === "es" ? "Mina automáticamente este recurso del tablero." : "Auto-mines this resource on the grid."}</p>
       <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1" data-testid="automine-panel">
         {MINERAL_ORDER.map((key) => {
           const m = MINERALS[key];
@@ -1215,12 +1216,14 @@ function AutoMinePanel({ state, onBuy }) {
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
                   <MineralIcon mineral={key} size={18} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
-                  <p className="font-mono text-[11px] uppercase tracking-wider">{m.name}</p>
+                  <p className="font-mono text-[11px] uppercase tracking-wider">{tMineral(key)}</p>
                 </div>
-                <p className="font-mono text-[10px] text-amber-300">LV {lvl}/{AUTOMINE_MAX_LEVEL}</p>
+                <p className="font-mono text-[10px] text-amber-300">{tr("common.lv")} {lvl}/{AUTOMINE_MAX_LEVEL}</p>
               </div>
               <p className="font-mono text-[9.5px] text-white/50">
-                {lvl > 0 ? `1 per ${cfg.interval / 1000}s · up to ${cap.name}` : "Not active"}
+                {lvl > 0
+                  ? (getLocale() === "es" ? `1 cada ${cfg.interval / 1000}s · hasta ${tRarity(cap.id)}` : `1 per ${cfg.interval / 1000}s · up to ${cap.name}`)
+                  : (getLocale() === "es" ? "Inactivo" : "Not active")}
               </p>
               <button
                 onClick={() => onBuy(key)}
@@ -1228,7 +1231,7 @@ function AutoMinePanel({ state, onBuy }) {
                 className="w-full py-1 border border-amber-300/40 bg-amber-300/5 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/5 disabled:hover:text-white font-mono text-[10px] tracking-widest"
                 data-testid={`automine-${key}-btn`}
               >
-                {maxed ? "MAXED" : `LV ${lvl + 1} • ${fmt(nextCost)}`}
+                {maxed ? tr("common.maxed") : `${tr("common.lv")} ${lvl + 1} • ${fmt(nextCost)}`}
               </button>
             </div>
           );
@@ -1239,15 +1242,16 @@ function AutoMinePanel({ state, onBuy }) {
 }
 
 function StatsPanel({ state }) {
+  const es = getLocale() === "es";
   const rows = [
-    ["Total Mined", fmt(state.stats.total_mined)],
-    ["Total XP", fmt(state.stats.total_xp_earned)],
-    ["Coins Earned", fmt(state.stats.total_coins_earned)],
-    ["Current Level", state.level],
-    ["Achievements", `${state.achievements.length} / ${ACHIEVEMENTS.length}`],
+    [es ? "Total minado" : "Total Mined", fmt(state.stats.total_mined)],
+    [es ? "XP total" : "Total XP", fmt(state.stats.total_xp_earned)],
+    [es ? "Monedas ganadas" : "Coins Earned", fmt(state.stats.total_coins_earned)],
+    [es ? "Nivel actual" : "Current Level", state.level],
+    [es ? "Logros" : "Achievements", `${state.achievements.length} / ${ACHIEVEMENTS.length}`],
   ];
   return (
-    <Panel title="STATISTICS">
+    <Panel title={tr("panel.stats")}>
       <div className="space-y-1.5 mb-3" data-testid="stats-panel">
         {rows.map(([k, v]) => (
           <div key={k} className="flex justify-between border-b border-white/5 py-1">
@@ -1256,11 +1260,11 @@ function StatsPanel({ state }) {
           </div>
         ))}
       </div>
-      <p className="font-mono text-[10px] tracking-widest text-amber-200/60 mb-2">// BY RARITY</p>
+      <p className="font-mono text-[10px] tracking-widest text-amber-200/60 mb-2">{es ? "// POR RAREZA" : "// BY RARITY"}</p>
       <div className="space-y-1">
         {RARITIES.map((r, i) => (
           <div key={r.id} className="flex justify-between text-[11px] font-mono">
-            <span className="capitalize" style={{ color: i === 0 ? "rgba(255,255,255,0.6)" : (r.border === "rainbow" ? "#FBBF24" : r.border) }}>{r.name}</span>
+            <span className="capitalize" style={{ color: i === 0 ? "rgba(255,255,255,0.6)" : (r.border === "rainbow" ? "#FBBF24" : r.border) }}>{tRarity(r.id)}</span>
             <span className="text-white">{fmt(state.stats.rarity_mined[r.id] || 0)}</span>
           </div>
         ))}
@@ -1271,7 +1275,7 @@ function StatsPanel({ state }) {
 
 function AchievementsPanel({ state }) {
   return (
-    <Panel title="ACHIEVEMENTS">
+    <Panel title={tr("panel.awards")}>
       <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1" data-testid="achievements-panel">
         {ACHIEVEMENTS.map((a) => {
           const earned = state.achievements.includes(a.id);
@@ -1292,7 +1296,7 @@ function AchievementsPanel({ state }) {
 
 function LeaderboardPanel({ rows, me }) {
   return (
-    <Panel title="TOP MINERS">
+    <Panel title={tr("panel.top")}>
       <div className="space-y-1" data-testid="leaderboard-panel">
         {rows.length === 0 && <p className="font-mono text-[11px] text-white/40 text-center py-4">No data yet…</p>}
         {rows.map((r, i) => (
@@ -1317,18 +1321,18 @@ function LeaderboardPanel({ rows, me }) {
 function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
   const [sub, setSub] = useState("upgrades");
   return (
-    <Panel title="SHOP">
+    <Panel title={tr("panel.shop")}>
       <div className="flex gap-1 mb-2" data-testid="shop-subtabs">
         <button
           onClick={() => setSub("upgrades")}
           className={`flex-1 py-1 border font-mono text-[9.5px] tracking-widest ${sub === "upgrades" ? "border-amber-300 bg-amber-300 text-black" : "border-amber-300/20 bg-black/40 text-amber-100/70"}`}
           data-testid="shop-sub-upgrades"
-        >UPGRADES</button>
+        >{tr("shop.upgrades")}</button>
         <button
           onClick={() => setSub("extractors")}
           className={`flex-1 py-1 border font-mono text-[9.5px] tracking-widest ${sub === "extractors" ? "border-amber-300 bg-amber-300 text-black" : "border-amber-300/20 bg-black/40 text-amber-100/70"}`}
           data-testid="shop-sub-extractors"
-        >EXTRACTORS</button>
+        >{tr("shop.extractors")}</button>
       </div>
 
       {sub === "upgrades" && (
@@ -1362,7 +1366,7 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
                   className="w-full py-1 border border-amber-300/50 bg-amber-300/10 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/10 disabled:hover:text-white font-mono text-[8.5px] tracking-widest"
                   data-testid={`upgrade-${key}-btn`}
                 >
-                  {maxed ? "MAXED" : `${fmt(cost)} ◆`}
+                  {maxed ? tr("common.maxed") : `${fmt(cost)} ◆`}
                 </button>
               </div>
             );
@@ -1372,9 +1376,11 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
 
       {sub === "extractors" && (
         <>
-          <p className="font-mono text-[10px] tracking-widest text-amber-200/80 mb-1.5">EXTRACTORS</p>
+          <p className="font-mono text-[10px] tracking-widest text-amber-200/80 mb-1.5">{tr("shop.extractors")}</p>
           <p className="font-mono text-[9px] text-white/40 mb-2 leading-snug">
-            Every 100 manual mines grants +1·level extra units of that mineral. Counts as 1 per cell, ignores rarity. Bonus units also count toward milestones.
+            {getLocale() === "es"
+              ? "Cada 100 minados a mano otorga +1·nivel unidades extra del mineral. Cuenta 1 por celda, ignora rareza. Las unidades bonus también suman a los hitos."
+              : "Every 100 manual mines grants +1·level extra units of that mineral. Counts as 1 per cell, ignores rarity. Bonus units also count toward milestones."}
           </p>
           <div className="grid grid-cols-2 gap-1.5" data-testid="extractor-shop-panel">
             {MINERAL_ORDER.map((mk) => {
@@ -1394,7 +1400,7 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
                       <MineralIcon mineral={mk} size={12} />
                       <p className="font-mono text-[9.5px] uppercase tracking-wider text-amber-100 truncate">{cfg.name}</p>
                     </div>
-                    <p className="font-mono text-[8.5px] text-amber-300">LV {lvl}</p>
+                    <p className="font-mono text-[8.5px] text-amber-300">{tr("common.lv")} {lvl}</p>
                   </div>
                   <div className="h-1 bg-white/10 overflow-hidden">
                     <div className="h-full bg-gradient-to-r from-amber-400 to-amber-200 transition-all" style={{ width: `${pct}%` }} />
@@ -1409,7 +1415,7 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
                     className="w-full py-0.5 border border-amber-300/40 bg-amber-300/5 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/5 disabled:hover:text-white font-mono text-[8.5px] tracking-widest"
                     data-testid={`extractor-${mk}-btn`}
                   >
-                    {unlocked ? `${fmt(cost)} ◆` : "LOCKED"}
+                    {unlocked ? `${fmt(cost)} ◆` : tr("common.locked")}
                   </button>
                 </div>
               );
@@ -1424,7 +1430,7 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
 // ---------------- HITOS (milestone progress per mineral) ----------------
 function HitosPanel({ state }) {
   return (
-    <Panel title="HITOS">
+    <Panel title={tr("panel.hitos")}>
       <p className="font-mono text-[10px] text-white/40 mb-2">Milestone progress per mineral.</p>
       <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1" data-testid="hitos-panel">
         {MINERAL_ORDER.map((key) => {
@@ -1455,7 +1461,7 @@ function HitosPanel({ state }) {
                 {nxt ? (
                   <span>Next: <span style={{ color: nxtColor }}>{nxt.name}</span> @ {fmtExact(info.nextThr)}</span>
                 ) : (
-                  <span className="text-amber-300">MAX TIER</span>
+                  <span className="text-amber-300">{tr("common.maxtier")}</span>
                 )}
               </div>
             </div>
@@ -1468,13 +1474,16 @@ function HitosPanel({ state }) {
 
 // ---------------- WIKIA (lore: rarities + how to unlock) ----------------
 function WikiaPanel() {
+  const es = getLocale() === "es";
   return (
-    <Panel title="WIKIA">
+    <Panel title={tr("panel.wikia")}>
       <div className="space-y-3 max-h-[560px] overflow-y-auto pr-1" data-testid="wikia-panel">
         <div>
-          <p className="font-display text-amber-300 text-xs tracking-widest mb-1">// RARITY TIERS</p>
+          <p className="font-display text-amber-300 text-xs tracking-widest mb-1">{es ? "// NIVELES DE RAREZA" : "// RARITY TIERS"}</p>
           <p className="font-mono text-[10px] text-white/60 mb-2">
-            Each mineral has its own milestone track. Mining N units of a mineral unlocks the next rarity tier for that mineral.
+            {es
+              ? "Cada mineral tiene su propio camino de hitos. Minar N unidades de un mineral desbloquea la siguiente rareza para ese mineral."
+              : "Each mineral has its own milestone track. Mining N units of a mineral unlocks the next rarity tier for that mineral."}
           </p>
         </div>
         {RARITIES.map((r, i) => {
@@ -1483,25 +1492,35 @@ function WikiaPanel() {
           return (
             <div key={r.id} className="border p-2 space-y-1" style={{ borderColor: `${c}55`, background: `${c}08` }}>
               <div className="flex justify-between items-center">
-                <p className="font-display text-sm font-black" style={{ color: c }}>{r.name}</p>
+                <p className="font-display text-sm font-black" style={{ color: c }}>{tRarity(r.id)}</p>
                 <span className="font-mono text-[10px] text-amber-100">×{fmt(r.mult)}</span>
               </div>
               <div className="ttip-divider" />
               <div className="font-mono text-[10px] space-y-0.5">
-                <div className="flex justify-between"><span className="text-white/50">Unlock at</span><span className="text-amber-100">{fmtExact(r.threshold)} mined</span></div>
-                <div className="flex justify-between"><span className="text-white/50">Spawn chance</span><span className="text-amber-100">{fmtPct(r.prob)}</span></div>
-                <div className="flex justify-between"><span className="text-white/50">Yield mult</span><span className="text-amber-100">×{fmt(r.mult)}</span></div>
+                <div className="flex justify-between"><span className="text-white/50">{es ? "Desbloqueo" : "Unlock at"}</span><span className="text-amber-100">{fmtExact(r.threshold)} {es ? "minados" : "mined"}</span></div>
+                <div className="flex justify-between"><span className="text-white/50">{es ? "Prob. aparición" : "Spawn chance"}</span><span className="text-amber-100">{fmtPct(r.prob)}</span></div>
+                <div className="flex justify-between"><span className="text-white/50">{es ? "Multiplicador" : "Yield mult"}</span><span className="text-amber-100">×{fmt(r.mult)}</span></div>
               </div>
             </div>
           );
         })}
         <div className="ttip-divider" />
         <div>
-          <p className="font-display text-amber-300 text-xs tracking-widest mb-1">// HOW IT WORKS</p>
+          <p className="font-display text-amber-300 text-xs tracking-widest mb-1">{es ? "// CÓMO FUNCIONA" : "// HOW IT WORKS"}</p>
           <ul className="font-mono text-[10px] text-white/60 list-disc pl-4 space-y-1">
-            <li>Higher-rarity minerals yield more units, more milestone progress, AND more player XP — all multiplied by the rarity tier.</li>
-            <li>Rarities are unlocked per-mineral, independently. Mining 100 coal unlocks Uncommon coal, but not Uncommon copper.</li>
-            <li>Ultimate (×1M) is the hardest tier: 1 in a million spawns once unlocked at 1 billion mined.</li>
+            {es ? (
+              <>
+                <li>Los minerales más raros dan más unidades, más progreso a los hitos Y más XP — todo multiplicado por el nivel de rareza.</li>
+                <li>Las rarezas se desbloquean por mineral, de forma independiente. Minar 100 carbones desbloquea Poco común para el carbón, pero no para el cobre.</li>
+                <li>Definitivo (×1M) es la más difícil: 1 entre un millón tras desbloquearse con 1.000 millones minados.</li>
+              </>
+            ) : (
+              <>
+                <li>Higher-rarity minerals yield more units, more milestone progress, AND more player XP — all multiplied by the rarity tier.</li>
+                <li>Rarities are unlocked per-mineral, independently. Mining 100 coal unlocks Uncommon coal, but not Uncommon copper.</li>
+                <li>Ultimate (×1M) is the hardest tier: 1 in a million spawns once unlocked at 1 billion mined.</li>
+              </>
+            )}
           </ul>
         </div>
       </div>
@@ -1513,7 +1532,7 @@ function WikiaPanel() {
 // ---------------- RELICS (craftable permanent boosters) ----------------
 function RelicsPanel({ state, onCraft, onTogglePin }) {
   return (
-    <Panel title="RELICS">
+    <Panel title={tr("panel.relics")}>
       <p className="font-mono text-[10px] text-white/40 mb-3">Forge artefacts from minerals. Permanent passive bonuses. Pin one to reserve its next-level cost from selling.</p>
       <div className="space-y-3" data-testid="relics-panel">
         {RELIC_KEYS.map((rid) => {
@@ -1564,7 +1583,7 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5 pr-14">
                   <p className="font-display font-black text-amber-200 text-sm tracking-wide leading-tight">{cfg.name}</p>
-                  <p className="font-mono text-[10px] text-amber-300">{unlocked ? `LV ${lvl}/${cfg.maxLevel}` : "LOCKED"}</p>
+                  <p className="font-mono text-[10px] text-amber-300">{unlocked ? `${tr("common.lv")} ${lvl}/${cfg.maxLevel}` : tr("common.locked")}</p>
                   <p className="font-mono text-[9.5px] text-white/55 leading-snug">{cfg.desc}</p>
                   {unlocked && cfg.kind === "sell" && (
                     <p className="font-mono text-[10px] text-white/70">{targetName} sell ×{curMult.toFixed(2).replace(/\.?0+$/, "")}</p>
@@ -1613,7 +1632,7 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                 </>
               )}
               {maxed && (
-                <p className="text-center font-display text-xs text-amber-300 tracking-widest">MAXED</p>
+                <p className="text-center font-display text-xs text-amber-300 tracking-widest">{tr("common.maxed")}</p>
               )}
             </div>
           );
@@ -1629,7 +1648,7 @@ function InventoryPanel({ state, onPickMineral }) {
   const sFortune = SHOP_UPGRADES.fortune.multiplier(state.upgrades.fortune || 0);
   const probs = computeProbs(state.level, sFortune);
   return (
-    <Panel title="INVENTORY">
+    <Panel title={tr("panel.inventory")}>
       <div className="space-y-1.5" data-testid="inventory-panel">
         {MINERAL_ORDER.map((key) => {
           const m = MINERALS[key];
@@ -1643,13 +1662,13 @@ function InventoryPanel({ state, onPickMineral }) {
             <div
               key={key}
               onClick={unlocked ? () => onPickMineral([
-                ["XP per unit", `+${m.xp}`],
-                ["Gold value", `${m.sell}`],
-                ["Spawn chance", fmtPct(prob)],
-                ["Owned", fmtExact(count)],
-                ["Total mined", fmtExact(prog)],
-                ...(milestone > 0 ? [["Current tier", `★${milestone} ${RARITIES[milestone].name}`, milestoneColor]] : []),
-              ], m.name) : undefined}
+                [getLocale() === "es" ? "XP por unidad" : "XP per unit", `+${m.xp}`],
+                [getLocale() === "es" ? "Valor en oro" : "Gold value", `${m.sell}`],
+                [getLocale() === "es" ? "Probabilidad de aparición" : "Spawn chance", fmtPct(prob)],
+                [getLocale() === "es" ? "En inventario" : "Owned", fmtExact(count)],
+                [getLocale() === "es" ? "Total minado" : "Total mined", fmtExact(prog)],
+                ...(milestone > 0 ? [[getLocale() === "es" ? "Rareza actual" : "Current tier", `★${milestone} ${tRarity(RARITIES[milestone].id)}`, milestoneColor]] : []),
+              ], tMineral(key)) : undefined}
               className={`flex items-center justify-between gap-2 px-2 py-1.5 border w-full ${
                 unlocked ? "border-white/5 hover:border-amber-300/30 cursor-pointer" : "border-white/5 opacity-30"
               } transition-colors`}
@@ -1658,10 +1677,10 @@ function InventoryPanel({ state, onPickMineral }) {
               <div className="flex items-center gap-2 min-w-0">
                 <MineralIcon mineral={key} size={20} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
                 <div className="min-w-0">
-                  <p className="font-mono text-[11px] uppercase tracking-wider truncate">{m.name}</p>
+                  <p className="font-mono text-[11px] uppercase tracking-wider truncate">{tMineral(key)}</p>
                   {milestone > 0 && (
                     <p className="font-mono text-[9px]" style={{ color: milestoneColor }}>
-                      ★{milestone} {RARITIES[milestone].name}
+                      ★{milestone} {tRarity(RARITIES[milestone].id)}
                     </p>
                   )}
                 </div>
@@ -1678,7 +1697,7 @@ function InventoryPanel({ state, onPickMineral }) {
 // ---------------- SKILLS PANEL (view + upgrade with gems) ----------------
 function SkillsPanel({ state, onBuy }) {
   return (
-    <Panel title="SKILLS">
+    <Panel title={tr("panel.skills")}>
       <p className="font-mono text-[10px] text-white/40 mb-2">
         Active abilities. Unlock & upgrade with ♦ gems. Borders: <span className="text-cyan-300">normal</span> / <span className="text-fuchsia-300">epic</span>.
       </p>
@@ -1723,7 +1742,7 @@ function SkillsPanel({ state, onBuy }) {
                 className={`w-full py-1 border ${borderCls} bg-black/40 hover:bg-cyan-300/20 disabled:opacity-30 font-mono text-[9.5px] tracking-widest ${accentCls}`}
                 data-testid={`skill-${sid}-buy`}
               >
-                {maxed ? "MAXED" : lvl === 0 ? `UNLOCK • ${cost} ♦` : `LV ${lvl + 1} • ${cost} ♦`}
+                {maxed ? tr("common.maxed") : lvl === 0 ? `${getLocale() === "es" ? "DESBLOQUEAR" : "UNLOCK"} • ${cost} ♦` : `${tr("common.lv")} ${lvl + 1} • ${cost} ♦`}
               </button>
             </div>
           );
@@ -1778,7 +1797,7 @@ function SkillsActionBar({ state, onActivate, timers }) {
                 {cfg.name.split(" ")[0].toUpperCase()}{isEpic ? "★" : ""}
               </span>
               <span className="font-mono text-[8px] text-white/60 mt-0.5">
-                {lvl === 0 ? "LOCKED" : isActive ? `${fmtTime(secsLeft)}` : isCd ? `CD ${fmtTime(secsLeft)}` : `LV ${lvl} • READY`}
+                {lvl === 0 ? tr("common.locked") : isActive ? `${fmtTime(secsLeft)}` : isCd ? `CD ${fmtTime(secsLeft)}` : `${tr("common.lv")} ${lvl} • ${tr("skills.ready")}`}
               </span>
             </div>
           </button>
@@ -1869,7 +1888,7 @@ function GemStorePanel() {
           window.dispatchEvent(new CustomEvent("minadiction:gem-credited", { detail: s }));
         } catch (_) {}
       } catch (e) {
-        toast.error("Verification failed");
+        toast.error(getLocale() === "es" ? "Verificación fallida" : "Verification failed");
       } finally {
         setBusy(null);
       }
@@ -1896,7 +1915,7 @@ function GemStorePanel() {
   };
 
   return (
-    <Panel title="GEM STORE">
+    <Panel title={tr("panel.gem_store")}>
       <p className="font-mono text-[10px] text-white/40 mb-2">
         Buy ♦ gems via Google Play. {native ? "Tap a pack to open the Play Store sheet." : "Open the Android app to purchase."}
       </p>
@@ -2001,7 +2020,7 @@ function SettingsPanel() {
         ))}
       </div>
       {/* LEGAL */}
-      <p className="font-mono text-[10px] tracking-widest text-amber-200/70 mt-3 mb-2">LEGAL</p>
+      <p className="font-mono text-[10px] tracking-widest text-amber-200/70 mt-3 mb-2">{tr("settings.legal")}</p>
       <a
         href="/privacy"
         target="_blank"

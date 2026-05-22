@@ -3,9 +3,11 @@ import { Link, useNavigate, Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { ScatteredMinerals } from "../components/ScatteredMinerals";
 import { MinadictionTitle } from "../components/MinadictionTitle";
+import { t as tr, useLocale } from "../lib/i18n";
 import { toast } from "sonner";
 
 export default function Register() {
+  useLocale();
   const { user, register } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -21,10 +23,10 @@ export default function Register() {
     const res = await register(email, password, username);
     setBusy(false);
     if (res.ok) {
-      toast.success("Mine claimed. Welcome.");
+      toast.success(tr("auth.welcome_back"));
       navigate("/play");
     } else {
-      toast.error(res.error || "Registration failed");
+      toast.error(res.error || tr("auth.register_failed"));
     }
   };
 
@@ -39,11 +41,11 @@ export default function Register() {
       >
         <div className="space-y-2">
           <MinadictionTitle />
-          <p className="text-amber-200/70 font-mono text-[11px] tracking-widest mt-2 text-center">CLAIM YOUR OWN MINE</p>
+          <p className="text-amber-200/70 font-mono text-[11px] tracking-widest mt-2 text-center">{tr("auth.register_subtitle")}</p>
         </div>
         <div className="space-y-3">
           <div>
-            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Username</label>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">{tr("auth.username")}</label>
             <input
               required
               minLength={2}
@@ -55,7 +57,7 @@ export default function Register() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Email</label>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">{tr("auth.email")}</label>
             <input
               type="email"
               required
@@ -66,7 +68,7 @@ export default function Register() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">Password</label>
+            <label className="text-xs uppercase tracking-widest text-white/50 font-mono">{tr("auth.password")}</label>
             <input
               type="password"
               required
@@ -84,16 +86,16 @@ export default function Register() {
           className="w-full py-3 bg-amber-300 text-black font-display font-bold uppercase tracking-widest hover:bg-amber-200 transition-colors disabled:opacity-50"
           data-testid="register-submit"
         >
-          {busy ? "Forging…" : "Begin Excavation"}
+          {busy ? tr("auth.forging") : tr("auth.begin")}
         </button>
         <p className="text-center text-sm text-white/60 font-mono">
-          Already mining?{" "}
-          <Link to="/login" className="text-amber-300 hover:underline" data-testid="register-login-link">Sign in</Link>
+          {tr("auth.already_mining")}{" "}
+          <Link to="/login" className="text-amber-300 hover:underline" data-testid="register-login-link">{tr("auth.sign_in")}</Link>
         </p>
         <p className="text-center text-[10px] text-white/35 font-mono">
-          Al registrarte aceptas nuestra{" "}
+          {tr("auth.register_consent")}{" "}
           <Link to="/privacy" className="hover:text-amber-300/70 underline-offset-2 hover:underline" data-testid="register-privacy-link">
-            Política de privacidad
+            {tr("auth.privacy_policy")}
           </Link>
         </p>
       </form>

@@ -8,58 +8,48 @@ Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para m
 - ✅ 15×15 grid with drag-mine (pointermove + queueMicrotask).
 - ✅ 12 minerals, 9 rarities + milestones, 100-level XP curve.
 - ✅ Auto-mining (unlocks at 100K XP), 10 levels per mineral.
-- ✅ Shop upgrades (spawn_speed, fortune, magic_mine), Market with 🔓/🔒 padlock.
-- ✅ 4 relics + PIN system (Super Coal Pickaxe, Copper Gear, Helmet of Knowledge, Gran Veta).
-- ✅ 12 Extractors (rarity-ignored, manual-only counter).
+- ✅ Shop upgrades, Market with 🔓/🔒 padlock, 4 relics + PIN, 12 Extractors.
 - ✅ Mobile-vertical layout.
-- ✅ Premium currency Gemas (♦) + 3 active skills (Hitomanía, Prisa Minera, Super Value).
+- ✅ Premium currency Gemas (♦) + 3 active skills.
 - ✅ Google Play Billing v8 scaffold + Capacitor Android.
-- ✅ Settings panel: SFX volume, music ON/OFF + volume, EN/ES i18n.
-- ✅ AdMob rewarded ads: +5 ♦ with 10-min server-enforced cooldown.
-- ✅ Custom pickaxe SVG cursor on the grid.
-- ✅ **(2026-02) Gem spawn bug FIXED**: single `gemNextAtRef` timestamp gate. At most 1 gem on grid; on collect the 5-min timer resets.
-- ✅ **(2026-02) AdMob installed** `@capacitor-community/admob@7.2.0`; craco silences harmless source-map warnings.
-- ✅ **(2026-02) Welcome toast** moved to bottom-center.
-- ✅ **(2026-02) Privacy Policy**:
-  - `/app/PRIVACY_POLICY.md` (bilingual ES/EN, Google Play / AdMob / IAP compliant, GDPR + CCPA + COPPA sections, with `[PLACEHOLDERS]` for developer name, email, country).
-  - In-app page `/privacy` (public, no auth) — `/app/frontend/src/pages/Privacy.jsx`.
-  - Links from Login, Register and Settings panel.
-- ✅ **(2026-02) Background music** — procedural "Cave March":
-  - `/app/frontend/src/lib/music.js` — Web Audio loop, A-minor pentatonic, 82 BPM, 8-bar loop with lead pluck + low bass + kick + soft hi-hat. No external files.
-  - Autostarts on first user gesture (Web Audio policy).
-  - Settings: ON/OFF toggle + volume slider. Persisted in localStorage.
+- ✅ Settings: SFX volume, music ON/OFF + volume, EN/ES i18n.
+- ✅ AdMob rewarded ads: +5 ♦ with 10-min cooldown.
+- ✅ Custom pickaxe SVG cursor (cartoon, symmetric, weathered, 12° tilt).
+- ✅ Background music "Cave March" (procedural Web Audio, autostarts on first gesture unless explicitly muted).
+- ✅ Privacy Policy (bilingual ES/EN), `/privacy` route + links from Login/Register/Settings.
+- ✅ **(2026-02) Bug fix — Ruby spawning at level 6**: `pickMineral()` magic-mine upgrade no longer bumps to a mineral the player hasn't unlocked (respects `minLevel`).
+- ✅ **(2026-02) Full UI i18n EN ↔ ES**:
+  - Expanded `/app/frontend/src/lib/i18n.js` dictionary with ~150 keys across all panels (tabs, login/register, market, shop, auto, hitos, relics, skills, gem store, stats, awards, leaderboard, wikia, settings, ads, level-up, toasts).
+  - Added `MINERAL_NAMES` and `RARITY_NAMES` localized tables; `tMineral(key)` and `tRarity(key)` helpers.
+  - Top-level `useLocale()` in `Game` component forces full re-render on language switch.
+  - All Panel titles, tab labels, toasts, error messages, Wikia, Stats, Sell, Shop and Auto-mine panels now resolve via `tr()` / `tMineral()` / `tRarity()`.
+  - Verified live: clicking Settings → Español flips the whole UI to Spanish without page reload.
 
 ## Architecture
-- Backend: FastAPI + MongoDB. Pydantic GameStateIn accepts skills/gems/extractors/hand_mine_count/relics/pinned_relic/sell_locks.
-- Frontend: React 19 + Tailwind. Manual DOM hit-testing (pointermove + queueMicrotask) for drag-to-mine. Procedural Web Audio (SFX in `audio.js`, music in `music.js`).
-- Mobile: Capacitor (Android), custom Java plugin for Google Play Billing v8, AdMob via `@capacitor-community/admob`.
+- Backend: FastAPI + MongoDB.
+- Frontend: React 19 + Tailwind. Manual DOM hit-testing for drag-to-mine. Procedural Web Audio (SFX + music).
+- Mobile: Capacitor (Android), custom Java plugin for Google Play Billing v8, AdMob via `@capacitor-community/admob@7.2.0`.
 
 ## Key DB Schema
 - users: { email, password_hash, xp, level, coins, gems, inventory, upgrades, relics, extractors, hitos_claimed, skills }
-- ad_rewards: { _id: user_id, last_claim_at, total_claims }
-- iap_transactions: { _id: tx_id, user_id, product_id, gems, verified_at }
+- ad_rewards, iap_transactions
 
 ## Key API Endpoints
 - POST /api/auth/{register,login}, GET /api/auth/me
 - GET/PUT /api/game/state, POST /api/game/reset
-- POST /api/ads/reward/claim, GET /api/ads/reward/status (10-min cooldown)
+- POST /api/ads/reward/claim, GET /api/ads/reward/status
 - POST /api/game/verify_play_billing
 - GET /api/leaderboard
 
-## Tests Passing
-- Backend pytest: 27/27 green.
-- Frontend e2e (iteration 8): gem spawn, AdMob credit & cooldown, Settings EN/ES, volume, pickaxe cursor — all PASS.
-
 ## P1 Backlog
-- Refactor `Game.jsx` (~2080 lines) → extract SettingsPanel, SkillsPanel, GemStorePanel, AdGemButton, SpawnLoop into `/components/`.
-- Real Google Play Developer API verification (currently stubbed when no SA JSON).
-- Replace `[PLACEHOLDERS]` in privacy policy with the developer's real name, email, country and public URL before Play Store submission.
+- Refactor `Game.jsx` (~2100 lines) → extract panels into `/components/`.
+- Real Google Play Developer API verification.
+- Fill `[PLACEHOLDERS]` in `/app/PRIVACY_POLICY.md` before Play Store submission.
 
 ## P2 Backlog
-- Music: B-section / variation every 4 loops to avoid earworm fatigue.
-- Optional `seconds_left` in 429 body of `/api/ads/reward/claim`.
-- Expose `window.__minadiction_master_gain` for e2e tests of volume slider.
-- Daily login bonus / streaks, prestige reset.
+- B-section variation in the music every 4 loops.
+- `seconds_left` in 429 body of `/api/ads/reward/claim`.
+- Daily login streak / prestige reset.
 
 ## Test Credentials
 See `/app/memory/test_credentials.md` — `miner@test.com / miner123`.

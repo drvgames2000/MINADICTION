@@ -91,11 +91,16 @@ export function pickMineral(level, fortuneMult = 1, magicMineChance = 0) {
     acc += p;
     if (r < acc) { picked = k; break; }
   }
-  // Magic mine: chance to upgrade to next tier
+  // Magic mine: chance to upgrade to next tier — but ONLY if the next tier
+  // is already unlocked by the player's level. Otherwise we'd spawn minerals
+  // the player hasn't earned yet (e.g. a Ruby at level 6).
   if (magicMineChance > 0 && Math.random() < magicMineChance) {
     const idx = MINERAL_ORDER.indexOf(picked);
     if (idx >= 0 && idx < MINERAL_ORDER.length - 1) {
-      picked = MINERAL_ORDER[idx + 1];
+      const nextKey = MINERAL_ORDER[idx + 1];
+      if (MINERALS[nextKey] && level >= MINERALS[nextKey].minLevel) {
+        picked = nextKey;
+      }
     }
   }
   return picked;
