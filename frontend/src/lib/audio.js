@@ -2,13 +2,35 @@
 // Each mineral has a distinctive timbre, all ~1s duration.
 
 let _ctx = null;
+let _masterGain = null;
+let _sfxVolume = parseFloat(localStorage.getItem("minadiction_sfx_volume") || "1");
+let _muted = localStorage.getItem("minadiction_muted") === "1";
+
 function ctx() {
   if (!_ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     _ctx = new AC();
+    _masterGain = _ctx.createGain();
+    _masterGain.gain.value = _muted ? 0 : _sfxVolume;
+    _masterGain.connect(_ctx.destination);
   }
   return _ctx;
 }
+
+function dest() { ctx(); return _masterGain; }
+
+export function setSfxVolume(v) {
+  _sfxVolume = Math.max(0, Math.min(1, v));
+  try { localStorage.setItem("minadiction_sfx_volume", String(_sfxVolume)); } catch (_) {}
+  if (_masterGain) _masterGain.gain.value = _muted ? 0 : _sfxVolume;
+}
+export function setMuted(m) {
+  _muted = !!m;
+  try { localStorage.setItem("minadiction_muted", m ? "1" : "0"); } catch (_) {}
+  if (_masterGain) _masterGain.gain.value = _muted ? 0 : _sfxVolume;
+}
+export function getSfxVolume() { return _sfxVolume; }
+export function getMuted() { return _muted; }
 
 // Generic note: oscillator with envelope and optional noise burst
 function tone({ freq, type = "sine", duration = 1.0, gain = 0.18, detune = 0, attack = 0.005, release = null }) {
@@ -20,7 +42,7 @@ function tone({ freq, type = "sine", duration = 1.0, gain = 0.18, detune = 0, at
   osc.frequency.setValueAtTime(freq, now);
   if (detune) osc.detune.setValueAtTime(detune, now);
   osc.connect(g);
-  g.connect(c.destination);
+  g.connect(dest());
   const rel = release ?? duration;
   g.gain.setValueAtTime(0, now);
   g.gain.linearRampToValueAtTime(gain, now + attack);
@@ -45,7 +67,7 @@ function noiseBurst({ duration = 0.15, gain = 0.12, filterFreq = 1500 }) {
   g.gain.value = gain;
   src.connect(filter);
   filter.connect(g);
-  g.connect(c.destination);
+  g.connect(dest());
   src.start(now);
 }
 

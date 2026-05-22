@@ -3,6 +3,9 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
 import * as playBilling from "../lib/playBilling";
+import * as admob from "../lib/admob";
+import { t as tr, getLocale, setLocale, useLocale } from "../lib/i18n";
+import { setSfxVolume, getSfxVolume, setMuted, getMuted } from "../lib/audio";
 import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
@@ -35,6 +38,7 @@ const RIGHT_TABS = [
   { id: "relics",    label: "Relics",  icon: "◆" },
   { id: "skills",    label: "Skills",  icon: "✦" },
   { id: "store",     label: "Store",   icon: "♦" },
+  { id: "settings",  label: "Set",     icon: "⚙" },
   { id: "stats",     label: "Stats",   icon: "Σ" },
   { id: "awards",    label: "Awards",  icon: "★" },
   { id: "wikia",     label: "Wikia",   icon: "?" },
@@ -212,9 +216,28 @@ export default function Game() {
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
 
-  // Lightweight 1s tick that re-renders only the skill bar (drives the timer pills).
+  // Gem timer tick — advances pending count every second (idempotent: uses time-based math).
+  // Also drives the skill-bar timer pills via setSkillTick.
+  // Lives OUTSIDE the spawn setState callback so it isn't double-invoked by React strict mode.
   useEffect(() => {
-    const id = setInterval(() => setSkillTick((t) => t + 1), 500);
+    const tick = () => {
+      const now = Date.now();
+      let changed = false;
+      while (now >= gemNextAtRef.current) {
+        gemPendingRef.current++;
+        gemNextAtRef.current += GEM_SPAWN_INTERVAL;
+        changed = true;
+      }
+      if (changed) {
+        try {
+          localStorage.setItem("minadiction_gem_next_at", String(gemNextAtRef.current));
+          localStorage.setItem("minadiction_gem_pending", String(gemPendingRef.current));
+        } catch (_) {}
+      }
+      setSkillTick((t) => t + 1);
+    };
+    tick();
+    const id = setInterval(tick, 500);
     return () => clearInterval(id);
   }, []);
 
@@ -242,6 +265,9 @@ export default function Game() {
         if (!cur) { scheduleNext(); return; }
         const fortuneMult = SHOP_UPGRADES.fortune.multiplier(cur.upgrades.fortune || 0);
         const magicChance = SHOP_UPGRADES.magic_mine.chance(cur.upgrades.magic_mine || 0);
+        // Decide outside setGrid: read refs (no mutation) → keeps setGrid pure for strict-mode.
+        const wantGem = gemPendingRef.current > 0;
+        let didSpawnGem = false;
         setGrid((g) => {
           const empties = [];
           let gemCount = 0;
@@ -252,36 +278,15 @@ export default function Game() {
           if (empties.length === 0) return g;
           const idx = empties[Math.floor(Math.random() * empties.length)];
           const ng = g.slice();
-          // GEM spawn priority: every GEM_SPAWN_INTERVAL ms one gem becomes due. If it can't spawn
-          // immediately (grid full / 2 already on grid) it queues in gemPendingRef and triggers as
-          // soon as a free cell is available. State persisted in localStorage so refresh-safe.
-          const now = Date.now();
-          // Advance the timer for every interval that has elapsed since the last due time.
-          while (now >= gemNextAtRef.current) {
-            gemPendingRef.current++;
-            gemNextAtRef.current += GEM_SPAWN_INTERVAL;
-          }
-          // Spawn a gem if any are pending AND we have headroom (< max on grid).
-          if (gemPendingRef.current > 0 && gemCount < GEM_MAX_ON_GRID) {
-            ng[idx] = { kind: "gem", spawnedAt: now };
-            gemPendingRef.current -= 1;
-            // Persist so refresh keeps the countdown
-            try {
-              localStorage.setItem("minadiction_gem_next_at", String(gemNextAtRef.current));
-              localStorage.setItem("minadiction_gem_pending", String(gemPendingRef.current));
-            } catch (_) {}
-            playMine("gem_spawn"); // attention chime
+          if (wantGem && gemCount < GEM_MAX_ON_GRID) {
+            ng[idx] = { kind: "gem", spawnedAt: Date.now() };
+            didSpawnGem = true;
             return ng;
           }
-          // Even if we didn't spawn a gem, persist the (possibly advanced) ref/pending
-          try {
-            localStorage.setItem("minadiction_gem_next_at", String(gemNextAtRef.current));
-            localStorage.setItem("minadiction_gem_pending", String(gemPendingRef.current));
-          } catch (_) {}
-          // Otherwise a regular mineral spawn
+          // Regular mineral spawn
           const mineralKey = pickMineral(cur.level, fortuneMult, magicChance);
           let rarityKey = pickRarity(cur.mineral_progress[mineralKey] || 0);
-          // Hitomanía (skill): chance to upgrade rarity by one tier (if not at top)
+          // Hitomanía (skill): chance to upgrade rarity by one tier
           const hm = skillTimersRef.current.hitomania;
           const hmLvl = cur.skills?.hitomania || 0;
           if (hmLvl > 0 && Date.now() < hm.activeUntil) {
@@ -295,6 +300,12 @@ export default function Game() {
           ng[idx] = { mineral: mineralKey, rarity: rarityKey, spawnedAt: Date.now() };
           return ng;
         });
+        // Post-setState side-effects (run once even under strict mode)
+        if (didSpawnGem) {
+          gemPendingRef.current = Math.max(0, gemPendingRef.current - 1);
+          try { localStorage.setItem("minadiction_gem_pending", String(gemPendingRef.current)); } catch (_) {}
+          playMine("gem_spawn");
+        }
         scheduleNext();
       }, interval);
     };
@@ -333,7 +344,8 @@ export default function Game() {
     const yieldAmt = rarity.mult; // units of resource, also milestone progress
     const baseXpGain = mineral.xp * rarity.mult;
 
-    // Update grid (synchronously via functional setState — kept simple, no nested setState)
+    // Update grid IMMEDIATELY (synchronously) so the cell disappears within the same frame —
+    // critical for fluid drag: the next pointermove won't try to re-mine the same cell.
     setGrid((prevG) => {
       if (!prevG[idx]) return prevG;
       const ng = prevG.slice();
@@ -341,7 +353,7 @@ export default function Game() {
       return ng;
     });
 
-    // Sound + spark
+    // Sound + spark — visual feedback also fires now
     playMine(mineralKey);
     if (sparkX != null && sparkY != null) {
       const color = rarityKey === "common" ? mineral.color : (rarity.border === "rainbow" ? "#FBBF24" : rarity.border);
@@ -362,7 +374,10 @@ export default function Game() {
       }
     }
 
-    setState((prev) => {
+    // Defer the heavy state update (XP, inventory, milestones, extractors) to a microtask so
+    // the visual grid update and the next pointermove can land in the same frame. This shaves
+    // ~10-15ms off perceived latency on fast drags.
+    queueMicrotask(() => setState((prev) => {
       if (!prev) return prev;
       // Apply XP relic multiplier (Knowledge Helmet) AND Super Value skill multiplier (manual only)
       const xpRelicMult = relicXpMultiplier(prev);
@@ -454,7 +469,7 @@ export default function Game() {
         next.achievements = [...next.achievements, ...earned.map((a) => a.id)];
       }
       return next;
-    });
+    }));
   }, []);
 
   // Click-mine handler (capture coords synchronously)
@@ -516,7 +531,7 @@ export default function Game() {
       const dx = cur.x - last.x;
       const dy = cur.y - last.y;
       const dist = Math.hypot(dx, dy);
-      const step = 6; // tighter sample → ultra-fluid even at flick speed
+      const step = 4; // ultra-tight sample → no skipped cells even at flick speed
       const n = Math.max(1, Math.ceil(dist / step));
       for (let i = 1; i <= n; i++) {
         const t = i / n;
@@ -887,6 +902,7 @@ export default function Game() {
             {tab === "relics"    && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
             {tab === "skills"    && <SkillsPanel state={state} onBuy={buySkill} />}
             {tab === "store"     && <GemStorePanel />}
+            {tab === "settings"  && <SettingsPanel />}
             {tab === "stats"     && <StatsPanel state={state} />}
             {tab === "awards"    && <AchievementsPanel state={state} />}
             {tab === "wikia"     && <WikiaPanel />}
@@ -968,13 +984,15 @@ export default function Game() {
           >
             ✦ SKILLS
           </button>
+          {/* Watch Ad → +5 gems, 10m cooldown */}
+          <AdGemButton onCredited={() => api.get("/game/state").then(({data}) => setState(ensureFields(data)))} />
         </div>
 
         {/* 5 · MINING GRID (fixed at the bottom, square, fills available width) */}
         <main className="shrink-0 flex items-center justify-center p-1 bg-black/20 relative">
           <div
             ref={gridContainerRef}
-            className={`grid border bg-black/40 p-0.5 select-none touch-none transition-shadow duration-300 ${activeSkillClass}`}
+            className={`grid border bg-black/40 p-0.5 select-none touch-none transition-shadow duration-300 mining-grid-cursor ${activeSkillClass}`}
             style={{
               gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
               width: `${gridSize}px`,
@@ -1881,6 +1899,132 @@ function GemStorePanel() {
         Powered by Google Play Billing v8. Purchases are verified server-side with the Play Developer API. Gems are credited automatically.
       </p>
     </Panel>
+  );
+}
+
+
+// ---------------- SETTINGS PANEL (audio + language) ----------------
+function SettingsPanel() {
+  useLocale(); // re-render on locale change
+  const [vol, setVol] = useState(getSfxVolume());
+  const [muted, setMutedState] = useState(getMuted());
+  const onVol = (e) => { const v = parseFloat(e.target.value); setVol(v); setSfxVolume(v); };
+  const onMute = () => { const m = !muted; setMutedState(m); setMuted(m); };
+  const onLang = (loc) => setLocale(loc);
+  const locale = getLocale();
+  return (
+    <Panel title={tr("settings.title")}>
+      {/* AUDIO */}
+      <p className="font-mono text-[10px] tracking-widest text-amber-200/70 mb-2">{tr("settings.audio")}</p>
+      <div className="space-y-2 border border-amber-300/15 bg-black/30 p-2 mb-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[10px] text-white/70">{tr("settings.volume_sfx")}</span>
+          <span className="font-mono text-[10px] text-amber-300 w-8 text-right">{Math.round(vol * 100)}%</span>
+        </div>
+        <input
+          type="range" min="0" max="1" step="0.05" value={vol} onChange={onVol}
+          className="w-full accent-amber-400"
+          disabled={muted}
+          data-testid="settings-sfx-volume"
+        />
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={muted} onChange={onMute} data-testid="settings-mute" />
+          <span className="font-mono text-[10px] text-white/70">{tr("settings.mute")}</span>
+        </label>
+      </div>
+      {/* LANGUAGE */}
+      <p className="font-mono text-[10px] tracking-widest text-amber-200/70 mb-2">{tr("settings.language")}</p>
+      <div className="grid grid-cols-2 gap-1.5" data-testid="settings-language">
+        {[
+          { id: "es", label: tr("settings.lang_es") },
+          { id: "en", label: tr("settings.lang_en") },
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            onClick={() => onLang(opt.id)}
+            className={`py-1.5 border font-mono text-[10px] tracking-widest ${
+              locale === opt.id
+                ? "border-amber-300 bg-amber-300 text-black"
+                : "border-amber-300/20 bg-black/40 text-amber-100/80 hover:border-amber-300/50"
+            }`}
+            data-testid={`settings-lang-${opt.id}`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+// ---------------- AD GEM BUTTON (visible from main HUD; 10m cooldown) ----------------
+function AdGemButton({ onCredited }) {
+  useLocale();
+  const [ready, setReady] = useState(true);
+  const [secs, setSecs] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async () => {
+    try {
+      const { data } = await api.get("/ads/reward/status");
+      setReady(!!data.ready);
+      setSecs(data.seconds_left || 0);
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    refresh();
+    const id = setInterval(() => {
+      setSecs((s) => {
+        if (s <= 1) { setReady(true); return 0; }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const watch = async () => {
+    if (!ready || busy) return;
+    setBusy(true);
+    const r = await admob.showRewarded();
+    if (!r.rewarded) {
+      toast.error(tr("ads.error"));
+      setBusy(false);
+      return;
+    }
+    try {
+      const { data } = await api.post("/ads/reward/claim");
+      toast.success(tr("ads.reward_credited"));
+      setReady(false);
+      setSecs(10 * 60);
+      onCredited && onCredited();
+    } catch (e) {
+      toast.error(tr("ads.error"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fmtTime = (n) => {
+    const m = Math.floor(n / 60);
+    const s = n % 60;
+    return tr("ads.cooldown", { m, s });
+  };
+
+  return (
+    <button
+      onClick={watch}
+      disabled={!ready || busy}
+      title={ready ? tr("ads.watch_for_gems") : fmtTime(secs)}
+      className={`px-1 py-0.5 border font-mono text-[8px] tracking-widest leading-none shrink-0 ${
+        ready
+          ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-200 hover:bg-emerald-400 hover:text-black"
+          : "border-white/15 bg-black/40 text-white/40"
+      }`}
+      data-testid="ad-gem-btn"
+    >
+      {busy ? "..." : ready ? "▶ +5 ♦" : `${Math.floor(secs/60)}:${String(secs%60).padStart(2,"0")}`}
+    </button>
   );
 }
 

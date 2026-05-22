@@ -331,6 +331,54 @@ async def verify_play_purchase(body: PlayVerifyBody, user: dict = Depends(get_cu
     )
     return {"ok": True, "gems_credited": gems, "skipped_verification": verdict.get("skipped", False)}
 
+# ============================================================================
+# REWARDED ADS — User can claim 5 free gems by watching an ad. Cooldown 10m.
+# Trust model: client claims after watching. AdMob's server-side verification
+# can be wired later via a hash callback URL (see ANDROID_RELEASE_CHECKLIST).
+# ============================================================================
+AD_REWARD_GEMS = 5
+AD_REWARD_COOLDOWN_S = 10 * 60  # 10 minutes
+
+@api_router.get("/ads/reward/status")
+async def ad_reward_status(user: dict = Depends(get_current_user)):
+    doc = await db.ad_rewards.find_one({"_id": user["id"]})
+    now = datetime.now(timezone.utc)
+    ready_at = doc.get("ready_at") if doc else None
+    if not ready_at:
+        return {"ready": True, "seconds_left": 0}
+    if isinstance(ready_at, str):
+        try:
+            ready_at = datetime.fromisoformat(ready_at)
+        except Exception:
+            return {"ready": True, "seconds_left": 0}
+    diff = (ready_at - now).total_seconds()
+    if diff <= 0:
+        return {"ready": True, "seconds_left": 0}
+    return {"ready": False, "seconds_left": int(diff)}
+
+@api_router.post("/ads/reward/claim")
+async def ad_reward_claim(user: dict = Depends(get_current_user)):
+    doc = await db.ad_rewards.find_one({"_id": user["id"]})
+    now = datetime.now(timezone.utc)
+    if doc:
+        ready_at = doc.get("ready_at")
+        if isinstance(ready_at, str):
+            try: ready_at = datetime.fromisoformat(ready_at)
+            except Exception: ready_at = None
+        if ready_at and ready_at > now:
+            raise HTTPException(429, "Cooldown active")
+    next_ready = (now + timedelta(seconds=AD_REWARD_COOLDOWN_S)).isoformat()
+    await db.game_states.update_one(
+        {"user_id": user["id"]},
+        {"$inc": {"gems": AD_REWARD_GEMS}},
+    )
+    await db.ad_rewards.update_one(
+        {"_id": user["id"]},
+        {"$set": {"ready_at": next_ready, "last_claim_at": now.isoformat()}},
+        upsert=True,
+    )
+    return {"ok": True, "gems_credited": AD_REWARD_GEMS, "next_ready_at": next_ready}
+
 # ----------------- Mount -----------------
 app.include_router(api_router)
 
