@@ -90,6 +90,12 @@ export default function Register() {
           Already mining?{" "}
           <Link to="/login" className="text-amber-300 hover:underline" data-testid="register-login-link">Sign in</Link>
         </p>
+        <p className="text-center text-[10px] text-white/35 font-mono">
+          Al registrarte aceptas nuestra{" "}
+          <Link to="/privacy" className="hover:text-amber-300/70 underline-offset-2 hover:underline" data-testid="register-privacy-link">
+            Política de privacidad
+          </Link>
+        </p>
       </form>
     </div>
   );

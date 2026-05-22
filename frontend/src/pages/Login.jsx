@@ -76,6 +76,11 @@ export default function Login() {
           New miner?{" "}
           <Link to="/register" className="text-amber-300 hover:underline" data-testid="login-register-link">Register here</Link>
         </p>
+        <p className="text-center text-[10px] text-white/35 font-mono">
+          <Link to="/privacy" className="hover:text-amber-300/70 underline-offset-2 hover:underline" data-testid="login-privacy-link">
+            Política de privacidad
+          </Link>
+        </p>
       </form>
     </div>
   );

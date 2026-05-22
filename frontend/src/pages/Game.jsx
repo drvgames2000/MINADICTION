@@ -7,6 +7,10 @@ import * as admob from "../lib/admob";
 import { t as tr, getLocale, setLocale, useLocale } from "../lib/i18n";
 import { setSfxVolume, getSfxVolume, setMuted, getMuted } from "../lib/audio";
 import {
+  startMusic, stopMusic, isMusicEnabled, setMusicEnabled,
+  getMusicVolume, setMusicVolume, isMusicPlaying,
+} from "../lib/music";
+import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
   SHOP_UPGRADES, SHOP_UPGRADE_KEYS, EXTRACTORS,
@@ -179,6 +183,26 @@ export default function Game() {
   useEffect(() => {
     if (!user) return;
     api.get("/game/state").then(({ data }) => setState(ensureFields(data)));
+  }, [user]);
+
+  // Background music — autostart on the first user gesture (Web Audio policy)
+  // and stop when unmounting the Game page.
+  useEffect(() => {
+    if (!user) return undefined;
+    const tryStart = () => {
+      if (isMusicEnabled() && !isMusicPlaying()) startMusic();
+      window.removeEventListener("pointerdown", tryStart);
+      window.removeEventListener("keydown", tryStart);
+    };
+    // Try immediately; if the browser refuses (suspended ctx), the listeners pick up the first input.
+    tryStart();
+    window.addEventListener("pointerdown", tryStart, { once: true });
+    window.addEventListener("keydown", tryStart, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", tryStart);
+      window.removeEventListener("keydown", tryStart);
+      stopMusic();
+    };
   }, [user]);
 
   // Listen for Play Billing gem credits — refresh state so HUD updates instantly.
@@ -1909,8 +1933,12 @@ function SettingsPanel() {
   useLocale(); // re-render on locale change
   const [vol, setVol] = useState(getSfxVolume());
   const [muted, setMutedState] = useState(getMuted());
+  const [musicOn, setMusicOnState] = useState(isMusicEnabled());
+  const [musicVol, setMusicVolState] = useState(getMusicVolume());
   const onVol = (e) => { const v = parseFloat(e.target.value); setVol(v); setSfxVolume(v); };
   const onMute = () => { const m = !muted; setMutedState(m); setMuted(m); };
+  const onMusicToggle = () => { const m = !musicOn; setMusicOnState(m); setMusicEnabled(m); };
+  const onMusicVol = (e) => { const v = parseFloat(e.target.value); setMusicVolState(v); setMusicVolume(v); };
   const onLang = (loc) => setLocale(loc);
   const locale = getLocale();
   return (
@@ -1933,6 +1961,24 @@ function SettingsPanel() {
           <span className="font-mono text-[10px] text-white/70">{tr("settings.mute")}</span>
         </label>
       </div>
+      {/* MUSIC */}
+      <p className="font-mono text-[10px] tracking-widest text-amber-200/70 mb-2">{tr("settings.music")}</p>
+      <div className="space-y-2 border border-amber-300/15 bg-black/30 p-2 mb-3">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={musicOn} onChange={onMusicToggle} data-testid="settings-music-on" />
+          <span className="font-mono text-[10px] text-white/70">{tr("settings.music_on")}</span>
+        </label>
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[10px] text-white/70">{tr("settings.music_volume")}</span>
+          <span className="font-mono text-[10px] text-amber-300 w-8 text-right">{Math.round(musicVol * 100)}%</span>
+        </div>
+        <input
+          type="range" min="0" max="1" step="0.05" value={musicVol} onChange={onMusicVol}
+          className="w-full accent-amber-400"
+          disabled={!musicOn}
+          data-testid="settings-music-volume"
+        />
+      </div>
       {/* LANGUAGE */}
       <p className="font-mono text-[10px] tracking-widest text-amber-200/70 mb-2">{tr("settings.language")}</p>
       <div className="grid grid-cols-2 gap-1.5" data-testid="settings-language">
@@ -1954,6 +2000,17 @@ function SettingsPanel() {
           </button>
         ))}
       </div>
+      {/* LEGAL */}
+      <p className="font-mono text-[10px] tracking-widest text-amber-200/70 mt-3 mb-2">LEGAL</p>
+      <a
+        href="/privacy"
+        target="_blank"
+        rel="noreferrer"
+        className="block py-1.5 border border-amber-300/20 bg-black/40 text-amber-100/80 hover:border-amber-300/50 font-mono text-[10px] tracking-widest text-center"
+        data-testid="settings-privacy-link"
+      >
+        {locale === "es" ? "POLÍTICA DE PRIVACIDAD" : "PRIVACY POLICY"} ↗
+      </a>
     </Panel>
   );
 }
