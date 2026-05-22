@@ -46,10 +46,17 @@ def create_token(user_id: str, email: str) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
 
 async def get_current_user(request: Request) -> dict:
+    # Accept JWT either from `Authorization: Bearer <token>` (normal API calls)
+    # or from `?token=…` query param (used by `navigator.sendBeacon`, which cannot
+    # set custom headers — needed for reliable save-on-exit on mobile browsers).
     auth = request.headers.get("Authorization", "")
-    if not auth.startswith("Bearer "):
+    token = None
+    if auth.startswith("Bearer "):
+        token = auth[7:]
+    if not token:
+        token = request.query_params.get("token")
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    token = auth[7:]
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
     except jwt.ExpiredSignatureError:

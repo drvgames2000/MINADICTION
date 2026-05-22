@@ -91,6 +91,11 @@ const DICT = {
     "settings.lang_en": "English",
     "settings.legal": "LEGAL",
     "settings.privacy_link": "POLÍTICA DE PRIVACIDAD",
+    "settings.exit": "SALIR DEL JUEGO",
+    "settings.exit_hint": "Guarda y cierra la sesión. Tu progreso se conserva.",
+    "settings.exit_confirm": "¿Salir? Tu progreso se guardará.",
+    "settings.exit_saving": "Guardando…",
+    "settings.exit_saved": "¡Guardado! Hasta pronto.",
 
     // ─── Ads ────────────────────────────────────────────────
     "ads.title": "ANUNCIOS",
@@ -285,6 +290,11 @@ const DICT = {
     "settings.lang_en": "English",
     "settings.legal": "LEGAL",
     "settings.privacy_link": "PRIVACY POLICY",
+    "settings.exit": "EXIT GAME",
+    "settings.exit_hint": "Saves and signs you out. Your progress is kept.",
+    "settings.exit_confirm": "Exit? Your progress will be saved.",
+    "settings.exit_saving": "Saving…",
+    "settings.exit_saved": "Saved! See you soon.",
 
     // ─── Ads ────────────────────────────────────────────────
     "ads.title": "ADS",

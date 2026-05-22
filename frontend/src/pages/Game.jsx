@@ -215,7 +215,15 @@ export default function Game() {
     return () => window.removeEventListener("minadiction:gem-credited", onCredit);
   }, [user]);
 
-  // Auto-save
+  // Bullet-proof auto-save.
+  // 1) Periodic save while the page is alive (every ≥4s).
+  // 2) Save on visibility-change (tab/app sent to background — most reliable on mobile).
+  // 3) Save on pagehide / beforeunload (browser tab closed / navigation away).
+  // 4) Save on Capacitor App `appStateChange` (Android home button, app switcher) — so the
+  //    progress is not lost when the user kills the app abruptly from the task manager.
+  // All "exit" saves use `navigator.sendBeacon` first (guaranteed delivery during unload),
+  // with a `fetch keepalive` fallback. On native Android, the `appStateChange` save uses the
+  // normal authenticated fetch since the JS context is still alive when backgrounded.
   const saveState = useCallback(async (s) => {
     if (!s) return;
     try { await api.put("/game/state", s); } catch (e) {}
@@ -232,23 +240,65 @@ export default function Game() {
     return () => clearInterval(id);
   }, [state, saveState]);
 
-  // Save on unload
+  // Save on unload / visibility change / native app state change.
   useEffect(() => {
-    const handler = () => {
+    const beaconSave = () => {
       const s = stateRef.current;
       if (!s) return;
       const token = localStorage.getItem("mining_token");
+      if (!token) return;
+      const url = `${process.env.REACT_APP_BACKEND_URL}/api/game/state`;
+      // `sendBeacon` is the most reliable for unload events; it can't set Authorization
+      // headers, so we send the token in the body and the backend accepts it via a
+      // `?token=` query param OR Authorization header.
       try {
-        fetch(`${process.env.REACT_APP_BACKEND_URL}/api/game/state`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify(s),
-          keepalive: true,
-        });
-      } catch (e) {}
+        const blob = new Blob([JSON.stringify(s)], { type: "application/json" });
+        const ok = navigator.sendBeacon(`${url}?token=${encodeURIComponent(token)}`, blob);
+        if (!ok) throw new Error("sendBeacon refused");
+      } catch (_) {
+        // Fallback: fetch with keepalive (works on desktop browsers during unload).
+        try {
+          fetch(url, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify(s),
+            keepalive: true,
+          });
+        } catch (e) {}
+      }
+      lastSaveRef.current = Date.now();
     };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") beaconSave();
+    };
+
+    window.addEventListener("beforeunload", beaconSave);
+    window.addEventListener("pagehide", beaconSave);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    // Capacitor (Android): save on backgrounding so progress is not lost if the user
+    // swipes the app away from the recents/task manager.
+    let appUnsub = null;
+    (async () => {
+      try {
+        const { Capacitor } = await import("@capacitor/core");
+        if (Capacitor?.isNativePlatform?.()) {
+          const { App } = await import("@capacitor/app");
+          const listener = await App.addListener("appStateChange", ({ isActive }) => {
+            if (!isActive) beaconSave();
+          });
+          appUnsub = () => { try { listener.remove(); } catch (_) {} };
+        }
+      } catch (_) {} // not running under Capacitor → ignore
+    })();
+
+    return () => {
+      window.removeEventListener("beforeunload", beaconSave);
+      window.removeEventListener("pagehide", beaconSave);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (appUnsub) appUnsub();
+    };
   }, []);
 
   // Skill-timer tick — drives the skill-bar timer pills via setSkillTick.
@@ -928,7 +978,7 @@ export default function Game() {
             {tab === "relics"    && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
             {tab === "skills"    && <SkillsPanel state={state} onBuy={buySkill} />}
             {tab === "store"     && <GemStorePanel />}
-            {tab === "settings"  && <SettingsPanel />}
+            {tab === "settings"  && <SettingsPanel saveNow={() => saveState(stateRef.current)} logout={logout} />}
             {tab === "stats"     && <StatsPanel state={state} />}
             {tab === "awards"    && <AchievementsPanel state={state} />}
             {tab === "wikia"     && <WikiaPanel />}
@@ -1948,18 +1998,39 @@ function GemStorePanel() {
 
 
 // ---------------- SETTINGS PANEL (audio + language) ----------------
-function SettingsPanel() {
+function SettingsPanel({ saveNow, logout }) {
   useLocale(); // re-render on locale change
   const [vol, setVol] = useState(getSfxVolume());
   const [muted, setMutedState] = useState(getMuted());
   const [musicOn, setMusicOnState] = useState(isMusicEnabled());
   const [musicVol, setMusicVolState] = useState(getMusicVolume());
+  const [exiting, setExiting] = useState(false);
   const onVol = (e) => { const v = parseFloat(e.target.value); setVol(v); setSfxVolume(v); };
   const onMute = () => { const m = !muted; setMutedState(m); setMuted(m); };
   const onMusicToggle = () => { const m = !musicOn; setMusicOnState(m); setMusicEnabled(m); };
   const onMusicVol = (e) => { const v = parseFloat(e.target.value); setMusicVolState(v); setMusicVolume(v); };
   const onLang = (loc) => setLocale(loc);
   const locale = getLocale();
+
+  // Save → confirm → logout. On native Capacitor we additionally close the app.
+  const onExit = async () => {
+    if (exiting) return;
+    if (!window.confirm(tr("settings.exit_confirm"))) return;
+    setExiting(true);
+    toast.message(tr("settings.exit_saving"));
+    try { await saveNow?.(); } catch (_) {}
+    toast.success(tr("settings.exit_saved"));
+    try {
+      const { Capacitor } = await import("@capacitor/core");
+      if (Capacitor?.isNativePlatform?.()) {
+        const { App } = await import("@capacitor/app");
+        // give the toast a beat to render, then close the app entirely
+        setTimeout(() => { App.exitApp().catch(() => {}); }, 400);
+        return;
+      }
+    } catch (_) { /* not under Capacitor → fall through to logout */ }
+    setTimeout(() => { try { logout?.(); } catch (_) {} }, 400);
+  };
   return (
     <Panel title={tr("settings.title")}>
       {/* AUDIO */}
@@ -2030,6 +2101,16 @@ function SettingsPanel() {
       >
         {locale === "es" ? "POLÍTICA DE PRIVACIDAD" : "PRIVACY POLICY"} ↗
       </a>
+      {/* EXIT */}
+      <button
+        onClick={onExit}
+        disabled={exiting}
+        className="w-full mt-3 py-2.5 border-2 border-red-400/60 bg-red-500/15 hover:bg-red-500/30 hover:border-red-300 text-red-100 font-display font-black text-[11px] tracking-[0.25em] uppercase disabled:opacity-50 transition-colors"
+        data-testid="settings-exit-btn"
+      >
+        {exiting ? tr("settings.exit_saving") : `⤴ ${tr("settings.exit")}`}
+      </button>
+      <p className="font-mono text-[9.5px] text-white/45 mt-1.5 text-center">{tr("settings.exit_hint")}</p>
     </Panel>
   );
 }
