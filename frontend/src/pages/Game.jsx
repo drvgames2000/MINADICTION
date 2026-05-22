@@ -40,7 +40,7 @@ function ensureFields(state) {
     mineral_progress: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.mineral_progress || {}) },
     automine: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.automine || {}) },
     upgrades: cleanUpgrades,
-    relics: { super_coal_pickaxe: 0, copper_gear: 0, knowledge_helmet: 0, ...(state.relics || {}) },
+    relics: { super_coal_pickaxe: 0, copper_gear: 0, knowledge_helmet: 0, gran_beta: 0, ...(state.relics || {}) },
     pinned_relic: state.pinned_relic || null,
     sell_locks: { ...(state.sell_locks || {}) },
     stats: {
@@ -85,6 +85,10 @@ export default function Game() {
   const stateRef = useRef(state);
   const gridRef = useRef(grid);
   const lastSaveRef = useRef(0);
+  // Gran Beta: spawn-rate boost ref. Stores absolute timestamp until which the buff is active,
+  // and the multiplier (e.g. 0.96 = 4% faster) captured at trigger time.
+  const spawnBoostUntilRef = useRef(0);
+  const spawnBoostMultRef = useRef(1);
   stateRef.current = state;
   gridRef.current = grid;
 
@@ -137,7 +141,11 @@ export default function Game() {
     const scheduleNext = () => {
       const s = stateRef.current;
       if (!s) return;
-      const interval = SHOP_UPGRADES.spawn_speed.interval(s.upgrades.spawn_speed || 0);
+      let interval = SHOP_UPGRADES.spawn_speed.interval(s.upgrades.spawn_speed || 0);
+      // Apply Gran Beta spawn-rate boost if still active
+      if (Date.now() < spawnBoostUntilRef.current) {
+        interval = Math.max(50, interval * spawnBoostMultRef.current);
+      }
       timeoutId = setTimeout(() => {
         const cur = stateRef.current;
         if (!cur) { scheduleNext(); return; }
@@ -190,6 +198,17 @@ export default function Game() {
     }
     if (byAuto) {
       setRayStrikes((rs) => [...rs, { id: Date.now() + Math.random(), cellIdx: idx }]);
+    } else {
+      // Gran Beta: manual mining of iron/silver/gold/platinum refreshes spawn-rate boost (1s).
+      const sNow = stateRef.current;
+      const gbLvl = sNow?.relics?.gran_beta || 0;
+      if (gbLvl > 0) {
+        const cfg = RELICS.gran_beta;
+        if (cfg.triggerMinerals.includes(mineralKey)) {
+          spawnBoostMultRef.current = Math.max(0.1, 1 - cfg.effectPerLevel * gbLvl);
+          spawnBoostUntilRef.current = Date.now() + cfg.buffDuration;
+        }
+      }
     }
 
     setState((prev) => {
@@ -257,9 +276,18 @@ export default function Game() {
 
   // Drag-to-mine: track mouse button held GLOBALLY (works even if pressed outside grid)
   const isDownRef = useRef(false);
+  const lastDragPosRef = useRef(null);
   useEffect(() => {
-    const down = (e) => { if (e.button === 0) isDownRef.current = true; };
-    const up = () => { isDownRef.current = false; };
+    const down = (e) => {
+      if (e.button === 0) {
+        isDownRef.current = true;
+        lastDragPosRef.current = null; // start a fresh drag track
+      }
+    };
+    const up = () => {
+      isDownRef.current = false;
+      lastDragPosRef.current = null;
+    };
     window.addEventListener("mousedown", down);
     window.addEventListener("mouseup", up);
     window.addEventListener("blur", up);
@@ -270,22 +298,43 @@ export default function Game() {
     };
   }, []);
 
-  // Hit-test on grid mousemove — catches fast cursor movement that skips per-cell mouseenter
+  // Hit-test on grid mousemove — INTERPOLATES between consecutive cursor positions so that
+  // fast cursor movement never skips a cell. Samples every ~10px between the last point and
+  // the current one, calling applyMine on each filled cell encountered (deduped per batch).
   const onGridMouseMove = useCallback((e) => {
-    if (!isDownRef.current) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    if (!el) return;
-    const btn = el.closest('button[data-testid^="grid-cell-"]');
-    if (!btn) return;
-    const tid = btn.getAttribute("data-testid");
-    const m = tid.match(/grid-cell-(\d+)-(\d+)/);
-    if (!m) return;
-    const x = parseInt(m[1]);
-    const y = parseInt(m[2]);
-    const idx = y * GRID_SIZE + x;
-    if (!gridRef.current[idx]) return;
-    const rect = btn.getBoundingClientRect();
-    applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);
+    if (!isDownRef.current) { lastDragPosRef.current = null; return; }
+    const cur = { x: e.clientX, y: e.clientY };
+    const last = lastDragPosRef.current;
+    const minedThisBatch = new Set();
+    const tryHere = (cx, cy) => {
+      const el = document.elementFromPoint(cx, cy);
+      if (!el) return;
+      const btn = el.closest('button[data-testid^="grid-cell-"]');
+      if (!btn) return;
+      const m = btn.getAttribute("data-testid").match(/grid-cell-(\d+)-(\d+)/);
+      if (!m) return;
+      const idx = parseInt(m[2]) * GRID_SIZE + parseInt(m[1]);
+      if (minedThisBatch.has(idx)) return;
+      if (!gridRef.current[idx]) return;
+      minedThisBatch.add(idx);
+      const rect = btn.getBoundingClientRect();
+      applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);
+    };
+    if (!last) {
+      tryHere(cur.x, cur.y);
+    } else {
+      const dx = cur.x - last.x;
+      const dy = cur.y - last.y;
+      const dist = Math.hypot(dx, dy);
+      // Sample stride: ~10px. Cell width at 820px grid / 15 ≈ 55px so 10px guarantees every cell hit.
+      const step = 10;
+      const n = Math.max(1, Math.ceil(dist / step));
+      for (let i = 1; i <= n; i++) {
+        const t = i / n;
+        tryHere(last.x + dx * t, last.y + dy * t);
+      }
+    }
+    lastDragPosRef.current = cur;
   }, [applyMine]);
 
   // Auto-mining: one interval per mineral that has automine level > 0
@@ -1125,6 +1174,8 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
           const nextMult = Math.pow(cfg.effectPerLevel, nextLvl);
           const xpCurMult = 1 + (cfg.effectPerLevel * lvl);
           const xpNextMult = 1 + (cfg.effectPerLevel * nextLvl);
+          const boostCurPct = cfg.effectPerLevel * lvl * 100;
+          const boostNextPct = cfg.effectPerLevel * nextLvl * 100;
           const targetName = cfg.targetMineral ? MINERALS[cfg.targetMineral].name : null;
           const pinned = state.pinned_relic === rid;
           const otherPinned = state.pinned_relic && !pinned;
@@ -1167,6 +1218,9 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                   {unlocked && cfg.kind === "xp" && (
                     <p className="font-mono text-[10px] text-white/70">XP gain ×{xpCurMult.toFixed(2).replace(/\.?0+$/, "")}</p>
                   )}
+                  {unlocked && cfg.kind === "spawn_boost" && (
+                    <p className="font-mono text-[10px] text-white/70">Spawn +{boostCurPct.toFixed(0)}% for 1s on heavy metals</p>
+                  )}
                 </div>
               </div>
               {!maxed && (
@@ -1175,7 +1229,9 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                     <p className="font-mono text-[9.5px] text-amber-300/70 tracking-widest">
                       {unlocked ? `→ LV ${nextLvl}` : `→ UNLOCK (LV 1)`} · {cfg.kind === "xp"
                         ? `XP ×${xpNextMult.toFixed(2).replace(/\.?0+$/, "")}`
-                        : `${targetName} ×${nextMult.toFixed(2).replace(/\.?0+$/, "")}`
+                        : cfg.kind === "spawn_boost"
+                          ? `Spawn +${boostNextPct.toFixed(0)}% / 1s`
+                          : `${targetName} ×${nextMult.toFixed(2).replace(/\.?0+$/, "")}`
                       }
                     </p>
                     <div className="grid grid-cols-2 gap-1">

@@ -81,7 +81,7 @@ DEFAULT_INVENTORY = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_PROGRESS = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_AUTOMINE = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_RARITY_MINED = {k: 0 for k in RARITY_KEYS}
-DEFAULT_RELICS = {"super_coal_pickaxe": 0, "copper_gear": 0, "knowledge_helmet": 0}
+DEFAULT_RELICS = {"super_coal_pickaxe": 0, "copper_gear": 0, "knowledge_helmet": 0, "gran_beta": 0}
 DEFAULT_UPGRADES = {"spawn_speed": 0, "fortune": 0, "magic_mine": 0}
 DEFAULT_STATS = {
     "total_mined": 0,

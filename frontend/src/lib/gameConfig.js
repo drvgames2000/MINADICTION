@@ -255,6 +255,21 @@ export const RELICS = {
       return cost;
     },
   },
+  gran_beta: {
+    id: "gran_beta",
+    name: "Gran Beta",
+    desc: "Hand-mining iron, silver, gold or platinum triggers a 1-second spawn-rate boost of 4% per level (single window, refreshes on every trigger).",
+    maxLevel: 10,
+    kind: "spawn_boost",
+    triggerMinerals: ["iron", "silver", "gold", "platinum"],
+    effectPerLevel: 0.04, // 4% faster per level during buff
+    buffDuration: 1000,   // ms
+    // L1: 4000 of each of the 4 metals. ×4 each level.
+    cost: (toLevel) => {
+      const amt = 4000 * Math.pow(4, toLevel - 1);
+      return { iron: amt, silver: amt, gold: amt, platinum: amt };
+    },
+  },
 };
 export const RELIC_KEYS = Object.keys(RELICS);
 

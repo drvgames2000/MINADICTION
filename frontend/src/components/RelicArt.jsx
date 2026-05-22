@@ -4,6 +4,7 @@ export function RelicArt({ relicId, locked = false, size = 80 }) {
     case "super_coal_pickaxe": return <SuperCoalPickaxe locked={locked} size={size} />;
     case "copper_gear":        return <CopperGear locked={locked} size={size} />;
     case "knowledge_helmet":   return <KnowledgeHelmet locked={locked} size={size} />;
+    case "gran_beta":          return <GranBeta locked={locked} size={size} />;
     default: return null;
   }
 }
@@ -296,6 +297,79 @@ function KnowledgeHelmet({ locked, size }) {
       <g transform="translate(50 22)">
         <path d="M 0 -4 L 0.7 -0.7 L 4 0 L 0.7 0.7 L 0 4 L -0.7 0.7 L -4 0 L -0.7 -0.7 Z" fill="#FFFBEB" opacity="0.9" />
       </g>
+    </svg>
+  );
+}
+
+
+// ---------- 4. GRAN BETA (greek β with the 4 heavy-metal bands) ----------
+function GranBeta({ locked, size }) {
+  // Path of a stylized Greek beta — vertical stem on the left, with two lobes on the right.
+  // We render it as a "thick" outline filled with a 4-band gradient (iron, silver, gold, platinum).
+  // Outline path (stroke gives the thickness).
+  const betaOutline = "M 36 88 L 36 18 Q 36 12 42 12 L 60 12 Q 76 12 76 28 Q 76 40 64 44 Q 80 46 80 60 Q 80 78 60 78 L 36 78";
+  if (locked) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 100 100">
+        <g fill="none" stroke="#000" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round">
+          <path d={betaOutline} />
+        </g>
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100">
+      <defs>
+        {/* 4-stop vertical gradient: iron (top), silver, gold, platinum (bottom) */}
+        <linearGradient id="gb-bands" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%"   stopColor="#A8A29E" /> {/* iron */}
+          <stop offset="25%"  stopColor="#5C5751" />
+          <stop offset="26%"  stopColor="#F1F5F9" /> {/* silver */}
+          <stop offset="50%"  stopColor="#94A3B8" />
+          <stop offset="51%"  stopColor="#FBBF24" /> {/* gold */}
+          <stop offset="75%"  stopColor="#B45309" />
+          <stop offset="76%"  stopColor="#E0F2FE" /> {/* platinum */}
+          <stop offset="100%" stopColor="#7DD3FC" />
+        </linearGradient>
+        <linearGradient id="gb-hi" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%"   stopColor="rgba(255,255,255,0.55)" />
+          <stop offset="50%"  stopColor="rgba(255,255,255,0)" />
+          <stop offset="100%" stopColor="rgba(0,0,0,0.35)" />
+        </linearGradient>
+        <filter id="gb-shadow" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="0.8" />
+        </filter>
+      </defs>
+
+      {/* Outer dark stroke for definition */}
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d={betaOutline} stroke="#0F172A" strokeWidth="16" />
+        {/* Main bands (4 metals) */}
+        <path d={betaOutline} stroke="url(#gb-bands)" strokeWidth="13" />
+        {/* Inner highlight */}
+        <path d={betaOutline} stroke="url(#gb-hi)" strokeWidth="6" opacity="0.7" />
+      </g>
+
+      {/* Band separators (thin dark lines crossing the stem) */}
+      <line x1="28" y1="32" x2="44" y2="32" stroke="rgba(0,0,0,0.7)" strokeWidth="1" />
+      <line x1="28" y1="50" x2="44" y2="50" stroke="rgba(0,0,0,0.7)" strokeWidth="1" />
+      <line x1="28" y1="68" x2="44" y2="68" stroke="rgba(0,0,0,0.7)" strokeWidth="1" />
+
+      {/* Tiny metal dots flanking the stem to underline the 4 metals */}
+      <circle cx="20" cy="22"  r="2.5" fill="#A8A29E" stroke="#0F172A" strokeWidth="0.6" />
+      <circle cx="20" cy="40"  r="2.5" fill="#F1F5F9" stroke="#0F172A" strokeWidth="0.6" />
+      <circle cx="20" cy="58"  r="2.5" fill="#FBBF24" stroke="#0F172A" strokeWidth="0.6" />
+      <circle cx="20" cy="76"  r="2.5" fill="#E0F2FE" stroke="#0F172A" strokeWidth="0.6" />
+      {/* Faint glow on dots */}
+      <circle cx="20" cy="22" r="0.7" fill="rgba(255,255,255,0.9)" />
+      <circle cx="20" cy="40" r="0.7" fill="rgba(255,255,255,0.95)" />
+      <circle cx="20" cy="58" r="0.7" fill="rgba(255,255,255,0.85)" />
+      <circle cx="20" cy="76" r="0.7" fill="rgba(255,255,255,0.95)" />
+
+      {/* Speed lines suggesting the buff */}
+      <path d="M 86 22 L 96 18" stroke="#FBBF24" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
+      <path d="M 86 50 L 98 48" stroke="#F1F5F9" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
+      <path d="M 86 78 L 96 82" stroke="#7DD3FC" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
     </svg>
   );
 }
