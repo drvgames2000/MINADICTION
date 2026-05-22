@@ -103,26 +103,24 @@ export default function Game() {
   const [grid, setGrid] = useState(emptyGrid);
   const [sparks, setSparks] = useState([]);
   const [levelUpFlash, setLevelUpFlash] = useState(null);
-  // Default open tab is "inventory" so the panel area is never empty (which used
-  // to leave a big visual gap mid-screen). The player can still close it by
-  // tapping the same tab again — the IDLE hint state remains supported.
-  const [tab, setTab] = useState("inventory");
+  // Default open tab is null (no panel) — the grid expands to fill the screen,
+  // mobile-vertical with no scrolling. User can open any panel via the top tabs.
+  const [tab, setTab] = useState(null);
   const [infoPanel, setInfoPanel] = useState(null);
   const infoPanelRef = useRef(null);
   const gridContainerRef = useRef(null);
   // Track viewport for sizing the grid (centered, max-square that fits the available space)
   const [gridSize, setGridSize] = useState(320);
+  // Grid sizing — recomputes only on viewport resize. The grid is a fixed square
+  // sized to the viewport width (capped at 480px for mobile-vertical). It does
+  // NOT change size when panels open/close — it is always the same size.
   useEffect(() => {
     const recalc = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      // Layout chrome estimate (vertical stack):
-      //   top menu (~38), skills bar (~32), mini-inv (~24), HUD line (~28), borders (~6) → ~128px
-      // Panel area can take up to 55vh but the spacer between it and the bottom block
-      // absorbs leftovers, so the grid is sized purely by viewport - chrome.
-      const maxW = Math.min(w - 12, 480);
       const chrome = 38 + 32 + 24 + 28 + 6;
-      const minPanelH = 60;   // a single-line "// IDLE" hint
+      const maxW = Math.min(w - 12, 480);
+      const minPanelH = 120;
       const maxH = h - chrome - minPanelH;
       const side = Math.max(180, Math.min(maxW, maxH));
       setGridSize(side);
@@ -933,8 +931,10 @@ export default function Game() {
         </>
       )}
 
-      {/* ─────────────── MOBILE-VERTICAL LAYOUT (top to bottom) ─────────────── */}
-      <div className="flex-1 flex flex-col items-stretch min-h-0 max-w-md mx-auto w-full">
+      {/* ─── LAYOUT: TOP 50% (menu + panel + HUD) · BOTTOM 50% (mining grid) ─── */}
+      <div className="flex-1 flex flex-col items-stretch min-h-0 max-w-lg mx-auto w-full">
+        {/* ━━━━━━━━━━ TOP HALF ━━━━━━━━━━ */}
+        <div className="h-1/2 flex flex-col min-h-0">
         {/* 1 · TOP MENU STRIP (2 lines, wraps so no horizontal scroll) */}
         <nav
           className="shrink-0 border-b border-amber-300/20 bg-black/50 backdrop-blur-sm"
@@ -976,12 +976,11 @@ export default function Game() {
           </div>
         </nav>
 
-        {/* 2 · PANEL AREA — auto height (capped at 55vh) so the empty space sits at the
-             bottom of the panel area as a flex-1 spacer right above the bottom block, not
-             as a huge gap between sections. */}
+        {/* 2 · PANEL AREA — flex-1 so it fills ALL remaining vertical space with
+             its dark bg, eliminating any visible "empty gap" of textured terrain.
+             When no panel is open the IDLE hint shows at the top of this area. */}
         <section
-          className="shrink-0 min-h-0 overflow-hidden border-b border-amber-300/15 bg-black/30 mini-panel-area"
-          style={{ maxHeight: "55vh" }}
+          className="flex-1 min-h-0 overflow-hidden border-b border-amber-300/15 bg-black/30 mini-panel-area"
           data-testid="panel-area"
         >
           <div className="h-full overflow-y-auto p-1.5">
@@ -1009,10 +1008,8 @@ export default function Game() {
           </div>
         </section>
 
-        {/* Flex spacer — eats any leftover vertical space so the bottom block
-             (skills bar → mini-inv → HUD → grid) sticks to the bottom edge of
-             the screen even when the panel is closed. */}
-        <div className="flex-1 min-h-0" aria-hidden="true" />
+        {/* Flex spacer was here — REMOVED. The grid below uses flex-1 itself so it grows
+             to fill all remaining vertical space, eliminating any visible gap. */}
 
         {/* 3 · ACTIVE-SKILLS BAR (small, just above mini-inventory) */}
         <SkillsActionBar state={state} onActivate={activateSkill} timers={skillTimersRef.current} tick={skillTick} />
@@ -1092,15 +1089,17 @@ export default function Game() {
           <AdGemButton onCredited={() => api.get("/game/state").then(({data}) => setState(ensureFields(data)))} />
         </div>
 
-        {/* 5 · MINING GRID (fixed at the bottom, square, fills available width) */}
-        <main className="shrink-0 flex items-center justify-center p-1 bg-black/20 relative">
+        </div>
+        {/* ━━━━━━━━━━ END TOP HALF ━━━━━━━━━━ */}
+
+        {/* ━━━━━━━━━━ BOTTOM HALF — MINING GRID fills it entirely ━━━━━━━━━━ */}
+        <main className="h-1/2 flex p-1 bg-black/20 relative" data-testid="grid-half">
           <div
             ref={gridContainerRef}
-            className={`grid border bg-black/40 p-0.5 select-none touch-none transition-shadow duration-300 mining-grid-cursor ${activeSkillClass}`}
+            className={`grid border bg-black/40 p-0.5 select-none touch-none transition-shadow duration-300 mining-grid-cursor w-full h-full ${activeSkillClass}`}
             style={{
               gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
-              width: `${gridSize}px`,
-              height: `${gridSize}px`,
+              gridTemplateRows: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
               borderColor: activeSkillBorder,
             }}
             data-testid="mining-grid"
@@ -1117,7 +1116,7 @@ export default function Game() {
                     e.preventDefault();
                     if (cell) onMineEvent(i, e);
                   }}
-                  className={`relative aspect-square flex items-center justify-center border border-white/[0.04] cell-dirt ${
+                  className={`relative flex items-center justify-center border border-white/[0.04] cell-dirt ${
                     cell ? "cell-active cursor-pointer" : ""
                   }`}
                   data-testid={`grid-cell-${x}-${y}`}
