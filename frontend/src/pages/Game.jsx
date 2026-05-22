@@ -7,6 +7,7 @@ import {
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
   SHOP_UPGRADES, SHOP_UPGRADE_KEYS, EXTRACTORS,
   RELICS, RELIC_KEYS, relicSellMultiplier, relicXpMultiplier, computeSellPrice, reservedFor, sellableAmount,
+  SKILLS, SKILL_KEYS, GEM_SPAWN_INTERVAL, GEM_MAX_ON_GRID,
   ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, nextMilestoneInfo,
   xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
 } from "../lib/gameConfig";
@@ -31,6 +32,7 @@ const LEFT_TABS = [
 ];
 const RIGHT_TABS = [
   { id: "relics",    label: "Relics",  icon: "◆" },
+  { id: "skills",    label: "Skills",  icon: "✦" },
   { id: "stats",     label: "Stats",   icon: "Σ" },
   { id: "awards",    label: "Awards",  icon: "★" },
   { id: "wikia",     label: "Wikia",   icon: "?" },
@@ -68,6 +70,8 @@ function ensureFields(state) {
     sell_locks: { ...(state.sell_locks || {}) },
     extractors: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.extractors || {}) },
     hand_mine_count: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.hand_mine_count || {}) },
+    gems: state.gems || 0,
+    skills: { hitomania: 0, prisa_minera: 0, super_value: 0, ...(state.skills || {}) },
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -141,6 +145,15 @@ export default function Game() {
   // and the multiplier (e.g. 0.96 = 4% faster) captured at trigger time.
   const spawnBoostUntilRef = useRef(0);
   const spawnBoostMultRef = useRef(1);
+  // Gem auto-spawn: free gem every 5 minutes; deferred if grid is full / 2 already on grid
+  const gemNextAtRef = useRef(Date.now() + 5 * 60 * 1000);
+  // Skill timers (millis): activeUntil, readyAt
+  const skillTimersRef = useRef({
+    hitomania:    { activeUntil: 0, readyAt: 0 },
+    prisa_minera: { activeUntil: 0, readyAt: 0 },
+    super_value:  { activeUntil: 0, readyAt: 0 },
+  });
+  const [skillTick, setSkillTick] = useState(0); // forces re-render every second for timers/UI
   stateRef.current = state;
   gridRef.current = grid;
 
@@ -186,7 +199,13 @@ export default function Game() {
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
 
-  // Spawn loop — keep running independently of state mutations. Interval reads from upgrades each tick.
+  // Lightweight 1s tick that re-renders only the skill bar (drives the timer pills).
+  useEffect(() => {
+    const id = setInterval(() => setSkillTick((t) => t + 1), 500);
+    return () => clearInterval(id);
+  }, []);
+
+  // Spawn loop — keep running independently of state mutations.
   useEffect(() => {
     if (!state) return;
     let timeoutId;
@@ -194,9 +213,16 @@ export default function Game() {
       const s = stateRef.current;
       if (!s) return;
       let interval = SHOP_UPGRADES.spawn_speed.interval(s.upgrades.spawn_speed || 0);
-      // Apply Gran Beta spawn-rate boost if still active
+      // Gran Veta boost
       if (Date.now() < spawnBoostUntilRef.current) {
         interval = Math.max(50, interval * spawnBoostMultRef.current);
+      }
+      // Prisa Minera (skill): +10% per level while active
+      const pm = skillTimersRef.current.prisa_minera;
+      const pmLvl = s.skills?.prisa_minera || 0;
+      if (pmLvl > 0 && Date.now() < pm.activeUntil) {
+        const boost = SKILLS.prisa_minera.effectAt(pmLvl); // e.g. 0.5 at lvl5
+        interval = Math.max(50, interval / (1 + boost));
       }
       timeoutId = setTimeout(() => {
         const cur = stateRef.current;
@@ -205,12 +231,35 @@ export default function Game() {
         const magicChance = SHOP_UPGRADES.magic_mine.chance(cur.upgrades.magic_mine || 0);
         setGrid((g) => {
           const empties = [];
-          for (let i = 0; i < g.length; i++) if (!g[i]) empties.push(i);
+          let gemCount = 0;
+          for (let i = 0; i < g.length; i++) {
+            if (!g[i]) empties.push(i);
+            else if (g[i].kind === "gem") gemCount++;
+          }
           if (empties.length === 0) return g;
           const idx = empties[Math.floor(Math.random() * empties.length)];
-          const mineralKey = pickMineral(cur.level, fortuneMult, magicChance);
-          const rarityKey = pickRarity(cur.mineral_progress[mineralKey] || 0);
           const ng = g.slice();
+          // GEM spawn priority: if it's been ≥5 min since the last gem and we have <2 gems on grid,
+          // the very next free cell becomes a gem (regardless of mineral pick).
+          if (Date.now() >= gemNextAtRef.current && gemCount < GEM_MAX_ON_GRID) {
+            ng[idx] = { kind: "gem", spawnedAt: Date.now() };
+            gemNextAtRef.current = Date.now() + GEM_SPAWN_INTERVAL;
+            return ng;
+          }
+          // Otherwise a regular mineral spawn
+          const mineralKey = pickMineral(cur.level, fortuneMult, magicChance);
+          let rarityKey = pickRarity(cur.mineral_progress[mineralKey] || 0);
+          // Hitomanía (skill): chance to upgrade rarity by one tier (if not at top)
+          const hm = skillTimersRef.current.hitomania;
+          const hmLvl = cur.skills?.hitomania || 0;
+          if (hmLvl > 0 && Date.now() < hm.activeUntil) {
+            const chance = SKILLS.hitomania.effectAt(hmLvl);
+            if (Math.random() < chance) {
+              const order = ["common", "uncommon", "rare", "epic", "legendary", "mythical", "ethereal", "celestial", "primordial"];
+              const ix = order.indexOf(rarityKey);
+              if (ix >= 0 && ix < order.length - 1) rarityKey = order[ix + 1];
+            }
+          }
           ng[idx] = { mineral: mineralKey, rarity: rarityKey, spawnedAt: Date.now() };
           return ng;
         });
@@ -227,6 +276,24 @@ export default function Game() {
     const g = gridRef.current;
     const cell = g[idx];
     if (!cell) return;
+
+    // GEM cell: collect 1 gem (manual or auto both work), trigger gold flourish, no XP.
+    if (cell.kind === "gem") {
+      setGrid((prevG) => {
+        if (!prevG[idx]) return prevG;
+        const ng = prevG.slice();
+        ng[idx] = null;
+        return ng;
+      });
+      playMine("gold");
+      if (sparkX != null && sparkY != null) {
+        setSparks((s) => [...s, makeSpark(sparkX, sparkY, "#22D3EE")]);
+      }
+      setState((prev) => prev ? { ...prev, gems: (prev.gems || 0) + 1 } : prev);
+      toast.success("Gem collected! +1 ♦");
+      return;
+    }
+
     const mineralKey = cell.mineral;
     const rarityKey = cell.rarity || "common";
     const mineral = MINERALS[mineralKey];
@@ -265,12 +332,18 @@ export default function Game() {
 
     setState((prev) => {
       if (!prev) return prev;
-      // Apply XP relic multiplier (e.g. Knowledge Helmet ×1.1 per level)
-      const xpMult = relicXpMultiplier(prev);
-      const xpGain = Math.round(baseXpGain * xpMult);
+      // Apply XP relic multiplier (Knowledge Helmet) AND Super Value skill multiplier (manual only)
+      const xpRelicMult = relicXpMultiplier(prev);
+      const sv = skillTimersRef.current.super_value;
+      const svLvl = prev.skills?.super_value || 0;
+      const svActive = !byAuto && svLvl > 0 && Date.now() < sv.activeUntil;
+      const svMult = svActive ? SKILLS.super_value.effectAt(svLvl) : 1; // 2, 3, ...
+      const xpGain = Math.round(baseXpGain * xpRelicMult * svMult);
+      // Super Value also doubles/triples milestone progress on manual mining
+      const progressGain = yieldAmt * svMult;
       const prevProgress = prev.mineral_progress[mineralKey] || 0;
       const prevUnlocked = unlockedMilestones(prevProgress);
-      const newProgress = prevProgress + yieldAmt;
+      const newProgress = prevProgress + progressGain;
       const newUnlocked = unlockedMilestones(newProgress);
 
       const newInv = { ...prev.inventory, [mineralKey]: (prev.inventory[mineralKey] || 0) + yieldAmt };
@@ -604,6 +677,38 @@ export default function Game() {
     });
   };
 
+  // ─── Skill handlers ───
+  const buySkill = (skillId) => {
+    setState((prev) => {
+      const cfg = SKILLS[skillId];
+      const lvl = prev.skills?.[skillId] || 0;
+      if (lvl >= cfg.maxLevel) return prev;
+      const cost = lvl === 0 ? cfg.unlockCost : cfg.nextLevelCost(lvl);
+      if ((prev.gems || 0) < cost) { toast.error("Not enough gems"); return prev; }
+      toast.success(`${cfg.name} → Lv ${lvl + 1}`);
+      return {
+        ...prev,
+        gems: prev.gems - cost,
+        skills: { ...prev.skills, [skillId]: lvl + 1 },
+      };
+    });
+  };
+  const activateSkill = (skillId) => {
+    const s = stateRef.current;
+    if (!s) return;
+    const lvl = s.skills?.[skillId] || 0;
+    if (lvl === 0) { toast.error("Skill locked"); return; }
+    const t = skillTimersRef.current[skillId];
+    const now = Date.now();
+    if (now < t.activeUntil) { toast.message("Already active"); return; }
+    if (now < t.readyAt) { toast.error("On cooldown"); return; }
+    const cfg = SKILLS[skillId];
+    t.activeUntil = now + cfg.duration;
+    t.readyAt = t.activeUntil + cfg.cooldown;
+    setSkillTick((x) => x + 1);
+    toast.success(`${cfg.name} activated!`);
+  };
+
   if (loading) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">Loading…</div>;
   if (user === false) return <Navigate to="/login" replace />;
   if (!state) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">Synchronizing mine…</div>;
@@ -662,14 +767,14 @@ export default function Game() {
 
       {/* ─────────────── MOBILE-VERTICAL LAYOUT (top to bottom) ─────────────── */}
       <div className="flex-1 flex flex-col items-stretch min-h-0 max-w-md mx-auto w-full">
-        {/* 1 · TOP MENU STRIP (single thin line, all tabs as horizontal-scrollable icons) */}
+        {/* 1 · TOP MENU STRIP (2 lines, wraps so no horizontal scroll) */}
         <nav
-          className="shrink-0 border-b border-amber-300/20 bg-black/50 backdrop-blur-sm overflow-x-auto"
+          className="shrink-0 border-b border-amber-300/20 bg-black/50 backdrop-blur-sm"
           data-testid="top-menu"
         >
-          <div className="flex items-center gap-1 px-1.5 py-1 min-w-max">
+          <div className="flex flex-wrap items-center gap-1 px-1.5 py-1">
             {/* Brand mini */}
-            <div className="flex items-center gap-1 pr-2 mr-1 border-r border-white/10 shrink-0">
+            <div className="flex items-center gap-1 pr-2 mr-1 border-r border-white/10">
               <span className="font-display font-black text-amber-300 text-[11px]">◆</span>
               <span className="font-display text-[10px] font-black text-amber-100 tracking-wide">MINADICTION</span>
             </div>
@@ -679,7 +784,7 @@ export default function Game() {
                 <button
                   key={t.id}
                   onClick={() => setTab(isActive ? null : t.id)}
-                  className={`flex items-center gap-1 px-1.5 py-0.5 border transition-colors shrink-0 ${
+                  className={`flex items-center gap-1 px-1.5 py-0.5 border transition-colors ${
                     isActive
                       ? "border-amber-300 bg-amber-300 text-black"
                       : "border-amber-300/15 bg-black/40 text-amber-100/80 hover:text-amber-300 hover:border-amber-300/50"
@@ -694,7 +799,7 @@ export default function Game() {
             })}
             <button
               onClick={logout}
-              className="ml-1 px-1.5 py-0.5 border border-white/15 hover:border-amber-300 hover:text-amber-300 font-mono text-[8.5px] uppercase tracking-widest transition-colors shrink-0"
+              className="ml-auto px-1.5 py-0.5 border border-white/15 hover:border-amber-300 hover:text-amber-300 font-mono text-[8.5px] uppercase tracking-widest transition-colors"
               data-testid="logout-btn"
             >
               Out
@@ -724,6 +829,7 @@ export default function Game() {
             {tab === "auto"      && <AutoMinePanel state={state} onBuy={buyAutomine} />}
             {tab === "hitos"     && <HitosPanel state={state} />}
             {tab === "relics"    && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
+            {tab === "skills"    && <SkillsPanel state={state} onBuy={buySkill} />}
             {tab === "stats"     && <StatsPanel state={state} />}
             {tab === "awards"    && <AchievementsPanel state={state} />}
             {tab === "wikia"     && <WikiaPanel />}
@@ -731,7 +837,10 @@ export default function Game() {
           </div>
         </section>
 
-        {/* 3 · MINI INVENTORY STRIP (very thin, horizontal scroll of mineral count chips) */}
+        {/* 3 · ACTIVE-SKILLS BAR (small, just above mini-inventory) */}
+        <SkillsActionBar state={state} onActivate={activateSkill} timers={skillTimersRef.current} tick={skillTick} />
+
+        {/* 4 · MINI INVENTORY STRIP (very thin, horizontal scroll of mineral count chips) */}
         <div
           className="shrink-0 border-b border-amber-300/15 bg-black/60 overflow-x-auto"
           data-testid="mini-inventory"
@@ -788,16 +897,16 @@ export default function Game() {
             <span className="text-amber-300 text-[10px] leading-none">◆</span>
             <span className="font-display text-[10px] font-bold text-amber-100 leading-none" data-testid="hud-coins">{fmt(state.coins)}</span>
           </div>
-          {/* Gems (premium currency, placeholder) */}
-          <div className="flex items-center gap-1 px-1 py-0 border border-cyan-300/30 bg-cyan-300/5 shrink-0" title="Gems — premium currency (coming soon)">
+          {/* Gems (premium currency) */}
+          <div className="flex items-center gap-1 px-1 py-0 border border-cyan-300/40 bg-cyan-300/5 shrink-0" title="Gems — premium currency">
             <span className="text-cyan-300 text-[10px] leading-none">♦</span>
-            <span className="font-display text-[10px] font-bold text-cyan-100 leading-none" data-testid="hud-gems">0</span>
+            <span className="font-display text-[10px] font-bold text-cyan-100 leading-none" data-testid="hud-gems">{fmt(state.gems || 0)}</span>
           </div>
-          {/* Skills placeholder */}
+          {/* Skills shortcut → open Skills tab */}
           <button
-            disabled
-            title="Skills — coming soon"
-            className="px-1 py-0.5 border border-fuchsia-400/30 bg-fuchsia-400/5 font-mono text-[8px] tracking-widest text-fuchsia-200/80 disabled:opacity-60 shrink-0 leading-none"
+            onClick={() => setTab("skills")}
+            title="Open Skills"
+            className="px-1 py-0.5 border border-fuchsia-400/40 bg-fuchsia-400/5 hover:bg-fuchsia-400/15 font-mono text-[8px] tracking-widest text-fuchsia-200 shrink-0 leading-none"
             data-testid="hud-skills"
           >
             ✦ SKILLS
@@ -833,11 +942,16 @@ export default function Game() {
                   }`}
                   data-testid={`grid-cell-${x}-${y}`}
                 >
-                  {cell && (
+                  {cell && cell.kind !== "gem" && (
                     <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
                       <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.max(10, Math.floor(gridSize / GRID_SIZE * 0.6))} />
                       <SpawnFlourish rarity={cell.rarity} />
                       {state.automine[cell.mineral] > 0 && <span className="automine-dot" />}
+                    </div>
+                  )}
+                  {cell && cell.kind === "gem" && (
+                    <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
+                      <GemMark size={Math.max(10, Math.floor(gridSize / GRID_SIZE * 0.72))} />
                     </div>
                   )}
                   {isStriking && <span className="ray-strike" />}
@@ -1100,98 +1214,108 @@ function LeaderboardPanel({ rows, me }) {
 
 // ---------------- UPGRADE SHOP (buy with coins) ----------------
 function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
+  const [sub, setSub] = useState("upgrades");
   return (
     <Panel title="SHOP">
-      <p className="font-mono text-[10px] text-white/40 mb-2">Permanent enhancements. Paid in coins.</p>
-      <div className="space-y-2" data-testid="upgrade-shop-panel">
-        {SHOP_UPGRADE_KEYS.map((key) => {
-          const cfg = SHOP_UPGRADES[key];
-          const lvl = state.upgrades[key] || 0;
-          const maxed = lvl >= cfg.maxLevel;
-          const cost = maxed ? 0 : cfg.cost(lvl);
-          // Build current/next effect summary based on upgrade key
-          let curEff = "—", nxtEff = "—";
-          if (key === "spawn_speed") {
-            curEff = `${cfg.interval(lvl)}ms`;
-            nxtEff = maxed ? "—" : `${cfg.interval(lvl + 1)}ms`;
-          } else if (key === "fortune") {
-            curEff = `×${cfg.multiplier(lvl).toFixed(1)}`;
-            nxtEff = maxed ? "—" : `×${cfg.multiplier(lvl + 1).toFixed(1)}`;
-          } else if (key === "magic_mine") {
-            curEff = `${(cfg.chance(lvl) * 100).toFixed(0)}%`;
-            nxtEff = maxed ? "—" : `${(cfg.chance(lvl + 1) * 100).toFixed(0)}%`;
-          }
-          return (
-            <div key={key} className="border border-amber-300/15 bg-black/30 p-2 space-y-1.5">
-              <div className="flex justify-between items-center">
-                <div className="flex items-center gap-2">
-                  <span className="text-amber-300 font-display text-base">{cfg.icon}</span>
-                  <p className="font-mono text-[11px] uppercase tracking-wider text-amber-100">{cfg.name}</p>
-                </div>
-                <p className="font-mono text-[10px] text-amber-300">LV {lvl}/{cfg.maxLevel}</p>
-              </div>
-              <p className="font-mono text-[10px] text-white/50">{cfg.desc}</p>
-              <div className="flex justify-between font-mono text-[10px]">
-                <span className="text-white/40">Now: <span className="text-amber-100">{curEff}</span></span>
-                <span className="text-white/40">Next: <span className="text-amber-300">{nxtEff}</span></span>
-              </div>
-              <button
-                onClick={() => onBuy(key)}
-                disabled={maxed || state.coins < cost}
-                className="w-full py-1.5 border border-amber-300/50 bg-amber-300/10 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/10 disabled:hover:text-white font-mono text-[10px] tracking-widest"
-                data-testid={`upgrade-${key}-btn`}
-              >
-                {maxed ? "MAXED" : `BUY • ${fmt(cost)}`}
-              </button>
-            </div>
-          );
-        })}
+      <div className="flex gap-1 mb-2" data-testid="shop-subtabs">
+        <button
+          onClick={() => setSub("upgrades")}
+          className={`flex-1 py-1 border font-mono text-[9.5px] tracking-widest ${sub === "upgrades" ? "border-amber-300 bg-amber-300 text-black" : "border-amber-300/20 bg-black/40 text-amber-100/70"}`}
+          data-testid="shop-sub-upgrades"
+        >UPGRADES</button>
+        <button
+          onClick={() => setSub("extractors")}
+          className={`flex-1 py-1 border font-mono text-[9.5px] tracking-widest ${sub === "extractors" ? "border-amber-300 bg-amber-300 text-black" : "border-amber-300/20 bg-black/40 text-amber-100/70"}`}
+          data-testid="shop-sub-extractors"
+        >EXTRACTORS</button>
       </div>
 
-      {/* ───── EXTRACTORS section ───── */}
-      <p className="font-mono text-[10px] tracking-widest text-amber-200/60 mt-4 mb-2">// EXTRACTORS</p>
-      <p className="font-mono text-[10px] text-white/40 mb-2">
-        Every N manual mines of a mineral grants +effect·level extra units (counts each cell as 1, ignoring rarity).
-      </p>
-      <div className="space-y-1.5" data-testid="extractor-shop-panel">
-        {MINERAL_ORDER.map((mk) => {
-          const m = MINERALS[mk];
-          const unlocked = state.level >= m.minLevel;
-          const cfg = EXTRACTORS[mk];
-          const lvl = state.extractors?.[mk] || 0;
-          const cost = cfg.cost(lvl);
-          const counter = state.hand_mine_count?.[mk] || 0;
-          const pct = Math.min(100, (counter / cfg.threshold) * 100);
-          const curBonus = cfg.effect * lvl;
-          const nextBonus = cfg.effect * (lvl + 1);
-          return (
-            <div key={mk} className={`border p-1.5 space-y-1 ${unlocked ? "border-amber-300/15 bg-black/30" : "border-white/5 opacity-40"}`}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <MineralIcon mineral={mk} size={16} />
-                  <p className="font-mono text-[10.5px] uppercase tracking-wider text-amber-100 truncate">{cfg.name}</p>
+      {sub === "upgrades" && (
+        <div className="grid grid-cols-2 gap-1.5" data-testid="upgrade-shop-panel">
+          {SHOP_UPGRADE_KEYS.map((key) => {
+            const cfg = SHOP_UPGRADES[key];
+            const lvl = state.upgrades[key] || 0;
+            const maxed = lvl >= cfg.maxLevel;
+            const cost = maxed ? 0 : cfg.cost(lvl);
+            let curEff = "—", nxtEff = "—";
+            if (key === "spawn_speed") { curEff = `${cfg.interval(lvl)}ms`; nxtEff = maxed ? "—" : `${cfg.interval(lvl + 1)}ms`; }
+            else if (key === "fortune") { curEff = `×${cfg.multiplier(lvl).toFixed(1)}`; nxtEff = maxed ? "—" : `×${cfg.multiplier(lvl + 1).toFixed(1)}`; }
+            else if (key === "magic_mine") { curEff = `${(cfg.chance(lvl) * 100).toFixed(0)}%`; nxtEff = maxed ? "—" : `${(cfg.chance(lvl + 1) * 100).toFixed(0)}%`; }
+            return (
+              <div key={key} className="border border-amber-300/15 bg-black/30 p-1.5 space-y-1">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span className="text-amber-300 text-[11px]">{cfg.icon}</span>
+                    <p className="font-mono text-[9.5px] uppercase tracking-wider text-amber-100 truncate">{cfg.name}</p>
+                  </div>
+                  <p className="font-mono text-[8.5px] text-amber-300">{lvl}/{cfg.maxLevel}</p>
                 </div>
-                <p className="font-mono text-[10px] text-amber-300">LV {lvl}</p>
+                <p className="font-mono text-[8.5px] text-white/50 leading-snug min-h-[20px]">{cfg.desc}</p>
+                <div className="flex justify-between font-mono text-[8.5px]">
+                  <span className="text-amber-100">{curEff}</span>
+                  <span className="text-amber-300">{nxtEff}</span>
+                </div>
+                <button
+                  onClick={() => onBuy(key)}
+                  disabled={maxed || state.coins < cost}
+                  className="w-full py-1 border border-amber-300/50 bg-amber-300/10 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/10 disabled:hover:text-white font-mono text-[8.5px] tracking-widest"
+                  data-testid={`upgrade-${key}-btn`}
+                >
+                  {maxed ? "MAXED" : `${fmt(cost)} ◆`}
+                </button>
               </div>
-              <div className="h-1 bg-white/10 overflow-hidden">
-                <div className="h-full bg-gradient-to-r from-amber-400 to-amber-200 transition-all" style={{ width: `${pct}%` }} />
-              </div>
-              <div className="flex justify-between font-mono text-[9px] text-white/45">
-                <span>{fmtExact(counter)} / {fmtExact(cfg.threshold)}</span>
-                <span>+{fmt(curBonus)} → <span className="text-amber-300">+{fmt(nextBonus)}</span> / {fmt(cfg.threshold)}</span>
-              </div>
-              <button
-                onClick={() => onBuyExtractor(mk)}
-                disabled={!unlocked || state.coins < cost}
-                className="w-full py-1 border border-amber-300/40 bg-amber-300/5 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/5 disabled:hover:text-white font-mono text-[9.5px] tracking-widest"
-                data-testid={`extractor-${mk}-btn`}
-              >
-                {unlocked ? `LV ${lvl + 1} • ${fmt(cost)}` : "LOCKED"}
-              </button>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
+
+      {sub === "extractors" && (
+        <>
+          <p className="font-mono text-[10px] tracking-widest text-amber-200/80 mb-1.5">EXTRACTORS</p>
+          <p className="font-mono text-[9px] text-white/40 mb-2 leading-snug">
+            Every 100 manual mines grants +1·level extra units of that mineral. Counts as 1 per cell, ignores rarity. Bonus units also count toward milestones.
+          </p>
+          <div className="grid grid-cols-2 gap-1.5" data-testid="extractor-shop-panel">
+            {MINERAL_ORDER.map((mk) => {
+              const m = MINERALS[mk];
+              const unlocked = state.level >= m.minLevel;
+              const cfg = EXTRACTORS[mk];
+              const lvl = state.extractors?.[mk] || 0;
+              const cost = cfg.cost(lvl);
+              const counter = state.hand_mine_count?.[mk] || 0;
+              const pct = Math.min(100, (counter / cfg.threshold) * 100);
+              const curBonus = cfg.effect * lvl;
+              const nextBonus = cfg.effect * (lvl + 1);
+              return (
+                <div key={mk} className={`border p-1.5 space-y-1 ${unlocked ? "border-amber-300/15 bg-black/30" : "border-white/5 opacity-40"}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <MineralIcon mineral={mk} size={12} />
+                      <p className="font-mono text-[9.5px] uppercase tracking-wider text-amber-100 truncate">{cfg.name}</p>
+                    </div>
+                    <p className="font-mono text-[8.5px] text-amber-300">LV {lvl}</p>
+                  </div>
+                  <div className="h-1 bg-white/10 overflow-hidden">
+                    <div className="h-full bg-gradient-to-r from-amber-400 to-amber-200 transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="flex justify-between font-mono text-[8.5px] text-white/45">
+                    <span>{fmtExact(counter)}/{fmtExact(cfg.threshold)}</span>
+                    <span className="text-amber-300">+{fmt(nextBonus)}</span>
+                  </div>
+                  <button
+                    onClick={() => onBuyExtractor(mk)}
+                    disabled={!unlocked || state.coins < cost}
+                    className="w-full py-0.5 border border-amber-300/40 bg-amber-300/5 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/5 disabled:hover:text-white font-mono text-[8.5px] tracking-widest"
+                    data-testid={`extractor-${mk}-btn`}
+                  >
+                    {unlocked ? `${fmt(cost)} ◆` : "LOCKED"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </Panel>
   );
 }
@@ -1449,3 +1573,148 @@ function InventoryPanel({ state, onPickMineral }) {
     </Panel>
   );
 }
+
+// ---------------- SKILLS PANEL (view + upgrade with gems) ----------------
+function SkillsPanel({ state, onBuy }) {
+  return (
+    <Panel title="SKILLS">
+      <p className="font-mono text-[10px] text-white/40 mb-2">
+        Active abilities. Unlock & upgrade with ♦ gems. Borders: <span className="text-cyan-300">normal</span> / <span className="text-fuchsia-300">epic</span>.
+      </p>
+      <div className="grid grid-cols-1 gap-2" data-testid="skills-panel">
+        {SKILL_KEYS.map((sid) => {
+          const cfg = SKILLS[sid];
+          const lvl = state.skills?.[sid] || 0;
+          const maxed = lvl >= cfg.maxLevel;
+          const cost = maxed ? 0 : (lvl === 0 ? cfg.unlockCost : cfg.nextLevelCost(lvl));
+          const isEpic = cfg.kind === "epic";
+          const borderCls = isEpic ? "border-fuchsia-400/60" : "border-cyan-400/60";
+          const accentCls = isEpic ? "text-fuchsia-200" : "text-cyan-200";
+          // Effect display
+          let nowEff = "—", nextEff = "—";
+          if (sid === "hitomania" || sid === "prisa_minera") {
+            nowEff = `+${Math.round(cfg.effectAt(lvl) * 100)}%`;
+            nextEff = maxed ? "—" : `+${Math.round(cfg.effectAt(lvl + 1) * 100)}%`;
+          } else if (sid === "super_value") {
+            nowEff = lvl > 0 ? `×${cfg.effectAt(lvl)}` : "—";
+            nextEff = maxed ? "—" : `×${cfg.effectAt(lvl + 1)}`;
+          }
+          const durSec = Math.round(cfg.duration / 1000);
+          const cdMin = (cfg.cooldown / 60000).toFixed(1).replace(/\.0$/, "");
+          return (
+            <div key={sid} className={`border-2 ${borderCls} bg-black/40 p-2 space-y-1`} data-testid={`skill-${sid}`}>
+              <div className="flex items-center justify-between">
+                <p className={`font-display text-[12px] font-black tracking-wide ${accentCls}`}>{cfg.name}{isEpic && " ★"}</p>
+                <p className="font-mono text-[9.5px] text-amber-300">LV {lvl}/{cfg.maxLevel}</p>
+              </div>
+              <p className="font-mono text-[9px] text-white/55 leading-snug">{cfg.desc}</p>
+              <div className="flex justify-between font-mono text-[9px] text-white/45">
+                <span>Now <span className={accentCls}>{nowEff}</span></span>
+                <span>Next <span className={accentCls}>{nextEff}</span></span>
+              </div>
+              <div className="flex justify-between font-mono text-[8.5px] text-white/35">
+                <span>Dur: {durSec}s</span>
+                <span>CD: {cdMin}m</span>
+              </div>
+              <button
+                onClick={() => onBuy(sid)}
+                disabled={maxed || (state.gems || 0) < cost}
+                className={`w-full py-1 border ${borderCls} bg-black/40 hover:bg-cyan-300/20 disabled:opacity-30 font-mono text-[9.5px] tracking-widest ${accentCls}`}
+                data-testid={`skill-${sid}-buy`}
+              >
+                {maxed ? "MAXED" : lvl === 0 ? `UNLOCK • ${cost} ♦` : `LV ${lvl + 1} • ${cost} ♦`}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+// ---------------- SKILLS ACTION BAR (3 quick-action buttons above mini-inventory) ----------------
+function SkillsActionBar({ state, onActivate, timers }) {
+  const now = Date.now();
+  return (
+    <div
+      className="shrink-0 border-b border-amber-300/15 bg-black/55 px-1.5 py-1 flex items-center gap-1.5"
+      data-testid="skills-action-bar"
+    >
+      {SKILL_KEYS.map((sid) => {
+        const cfg = SKILLS[sid];
+        const lvl = state.skills?.[sid] || 0;
+        const t = timers[sid];
+        const isEpic = cfg.kind === "epic";
+        const borderCls = isEpic ? "border-fuchsia-400" : "border-cyan-400";
+        const accentCls = isEpic ? "text-fuchsia-200" : "text-cyan-200";
+        const bgActive = isEpic ? "bg-fuchsia-400/30" : "bg-cyan-400/30";
+        const bgCd     = "bg-rose-400/15";
+        const isActive = lvl > 0 && now < t.activeUntil;
+        const isCd     = lvl > 0 && !isActive && now < t.readyAt;
+        const totalDur = cfg.duration;
+        const totalCd  = cfg.cooldown;
+        const activePct = isActive ? Math.max(0, (t.activeUntil - now) / totalDur) * 100 : 0;
+        const cdPct     = isCd     ? Math.max(0, (t.readyAt - now) / totalCd) * 100 : 0;
+        const secsLeft = isActive ? Math.ceil((t.activeUntil - now) / 1000) : isCd ? Math.ceil((t.readyAt - now) / 1000) : 0;
+        const fmtTime = (s) => s >= 60 ? `${Math.floor(s/60)}m${s%60 ? (s%60)+"s" : ""}` : `${s}s`;
+        return (
+          <button
+            key={sid}
+            onClick={() => onActivate(sid)}
+            disabled={lvl === 0 || isActive || isCd}
+            className={`flex-1 relative overflow-hidden border-2 ${borderCls} ${isActive ? bgActive : isCd ? bgCd : "bg-black/40"} px-1 py-0.5 disabled:opacity-50`}
+            data-testid={`skill-act-${sid}`}
+          >
+            {/* Fill bar (active = drains accent, cd = drains rose) */}
+            {(isActive || isCd) && (
+              <div
+                className={`absolute inset-y-0 left-0 ${isActive ? bgActive : "bg-rose-400/30"}`}
+                style={{ width: `${isActive ? activePct : cdPct}%` }}
+              />
+            )}
+            <div className="relative flex flex-col items-center leading-none">
+              <span className={`font-mono text-[9px] font-black tracking-wider ${accentCls}`}>
+                {cfg.name.split(" ")[0].toUpperCase()}{isEpic ? "★" : ""}
+              </span>
+              <span className="font-mono text-[8px] text-white/60 mt-0.5">
+                {lvl === 0 ? "LOCKED" : isActive ? `${fmtTime(secsLeft)}` : isCd ? `CD ${fmtTime(secsLeft)}` : `LV ${lvl} • READY`}
+              </span>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+
+// ---------------- GEM MARK (SVG shown on grid cells that hold a free gem) ----------------
+function GemMark({ size = 24 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" className="gem-pulse">
+      <defs>
+        <radialGradient id="gm-core" cx="50%" cy="40%" r="60%">
+          <stop offset="0%"   stopColor="#ECFEFF" />
+          <stop offset="50%"  stopColor="#22D3EE" />
+          <stop offset="100%" stopColor="#0E7490" />
+        </radialGradient>
+        <radialGradient id="gm-glow" cx="50%" cy="50%" r="60%">
+          <stop offset="0%"   stopColor="rgba(34,211,238,0.55)" />
+          <stop offset="100%" stopColor="rgba(34,211,238,0)" />
+        </radialGradient>
+      </defs>
+      <circle cx="16" cy="16" r="14" fill="url(#gm-glow)" />
+      <polygon
+        points="16,3 26,11 22,27 10,27 6,11"
+        fill="url(#gm-core)"
+        stroke="#155E75"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      <polygon points="16,3 26,11 22,15 10,15 6,11" fill="rgba(255,255,255,0.35)" />
+      <polygon points="13,15 19,15 18,22 14,22" fill="rgba(255,255,255,0.18)" />
+      <circle cx="13" cy="9" r="1" fill="rgba(255,255,255,0.9)" />
+    </svg>
+  );
+}
+

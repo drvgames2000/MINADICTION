@@ -84,6 +84,7 @@ DEFAULT_RARITY_MINED = {k: 0 for k in RARITY_KEYS}
 DEFAULT_RELICS = {"super_coal_pickaxe": 0, "copper_gear": 0, "knowledge_helmet": 0, "gran_veta": 0}
 DEFAULT_EXTRACTORS = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_HAND_MINE_COUNT = {k: 0 for k in MINERAL_KEYS}
+DEFAULT_SKILLS = {"hitomania": 0, "prisa_minera": 0, "super_value": 0}
 DEFAULT_UPGRADES = {"spawn_speed": 0, "fortune": 0, "magic_mine": 0}
 DEFAULT_STATS = {
     "total_mined": 0,
@@ -107,6 +108,8 @@ def new_game_state(user_id: str) -> dict:
         "sell_locks": {},
         "extractors": dict(DEFAULT_EXTRACTORS),
         "hand_mine_count": dict(DEFAULT_HAND_MINE_COUNT),
+        "gems": 0,
+        "skills": dict(DEFAULT_SKILLS),
         "stats": {**DEFAULT_STATS, "rarity_mined": dict(DEFAULT_RARITY_MINED)},
         "achievements": [],
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -127,6 +130,8 @@ class GameStateIn(BaseModel):
     sell_locks: Dict[str, bool] = {}
     extractors: Dict[str, int] = {}
     hand_mine_count: Dict[str, int] = {}
+    gems: int = 0
+    skills: Dict[str, int] = {}
 
 # ----------------- Auth Routes -----------------
 @api_router.post("/auth/register", response_model=AuthResp)

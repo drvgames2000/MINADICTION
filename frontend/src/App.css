@@ -5,3 +5,12 @@
 
 /* No-select on game UI for clean clicking */
 .App button { user-select: none; }
+
+.gem-pulse {
+  animation: gem-pulse 1.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 6px rgba(34,211,238,0.7));
+}
+@keyframes gem-pulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 6px rgba(34,211,238,0.7)); }
+  50%      { transform: scale(1.12); filter: drop-shadow(0 0 12px rgba(34,211,238,0.95)); }
+}

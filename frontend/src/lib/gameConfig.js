@@ -419,3 +419,49 @@ export function fmtExact(n) {
   if (n == null) return "0";
   return Math.floor(n).toLocaleString();
 }
+
+
+// ---------- GEMS (premium currency) ----------
+export const GEM_SPAWN_INTERVAL = 5 * 60 * 1000; // 5 minutes
+export const GEM_MAX_ON_GRID = 2;
+
+// ---------- SKILLS ----------
+export const SKILLS = {
+  hitomania: {
+    id: "hitomania",
+    name: "Hitomanía",
+    desc: "Spawned cells are upgraded one rarity tier (toward your unlocked milestones) with +10% chance per level. Lasts 30s; 9m30s cooldown.",
+    kind: "normal",
+    maxLevel: 10,
+    unlockCost: 5,
+    nextLevelCost: (curLvl) => (curLvl + 1) * 5,
+    duration: 30 * 1000,
+    cooldown: 9.5 * 60 * 1000,
+    effectAt: (lvl) => lvl * 0.1, // probability
+  },
+  prisa_minera: {
+    id: "prisa_minera",
+    name: "Prisa Minera",
+    desc: "Mineral spawn rate +10% per level. Lasts 1 minute; 9-minute cooldown.",
+    kind: "normal",
+    maxLevel: 10,
+    unlockCost: 5,
+    nextLevelCost: (curLvl) => (curLvl + 1) * 5,
+    duration: 60 * 1000,
+    cooldown: 9 * 60 * 1000,
+    effectAt: (lvl) => lvl * 0.1, // spawn rate boost fraction
+  },
+  super_value: {
+    id: "super_value",
+    name: "Super Value",
+    desc: "Manual mining gives ×(1+level) XP and milestone progress for 1 minute. Epic skill.",
+    kind: "epic",
+    maxLevel: 9,
+    unlockCost: 10,
+    nextLevelCost: (curLvl) => (curLvl + 1) * 10,
+    duration: 60 * 1000,
+    cooldown: 29 * 60 * 1000,
+    effectAt: (lvl) => lvl + 1, // XP multiplier
+  },
+};
+export const SKILL_KEYS = Object.keys(SKILLS);
