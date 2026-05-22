@@ -1173,7 +1173,7 @@ function SellPanel({ state, onSell, onSellAll, onToggleLock }) {
         {tr("market.sell_all")} · +{fmt(totalValue)}
       </button>
       <p className="font-mono text-[10px] text-white/40 mb-2">{getLocale() === "es" ? "El candado impide vender un mineral." : "Padlock blocks a mineral from selling."}</p>
-      <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
+      <div className="space-y-1.5">
         {MINERAL_ORDER.map((key) => {
           const milestone = unlockedMilestones(state.mineral_progress[key] || 0);
           return (
@@ -1279,7 +1279,7 @@ function AutoMinePanel({ state, onBuy }) {
   return (
     <Panel title={tr("panel.automine")}>
       <p className="font-mono text-[10px] text-white/40 mb-2">{getLocale() === "es" ? "Mina automáticamente este recurso del tablero." : "Auto-mines this resource on the grid."}</p>
-      <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1" data-testid="automine-panel">
+      <div className="space-y-1.5" data-testid="automine-panel">
         {MINERAL_ORDER.map((key) => {
           const m = MINERALS[key];
           const lvl = state.automine[key] || 0;
@@ -1353,7 +1353,7 @@ function StatsPanel({ state }) {
 function AchievementsPanel({ state }) {
   return (
     <Panel title={tr("panel.awards")}>
-      <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1" data-testid="achievements-panel">
+      <div className="space-y-1.5" data-testid="achievements-panel">
         {ACHIEVEMENTS.map((a) => {
           const earned = state.achievements.includes(a.id);
           return (
@@ -1509,7 +1509,7 @@ function HitosPanel({ state }) {
   return (
     <Panel title={tr("panel.hitos")}>
       <p className="font-mono text-[10px] text-white/40 mb-2">Milestone progress per mineral.</p>
-      <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1" data-testid="hitos-panel">
+      <div className="space-y-2" data-testid="hitos-panel">
         {MINERAL_ORDER.map((key) => {
           const m = MINERALS[key];
           const prog = state.mineral_progress[key] || 0;
@@ -1554,7 +1554,7 @@ function WikiaPanel() {
   const es = getLocale() === "es";
   return (
     <Panel title={tr("panel.wikia")}>
-      <div className="space-y-3 max-h-[560px] overflow-y-auto pr-1" data-testid="wikia-panel">
+      <div className="space-y-3" data-testid="wikia-panel">
         <div>
           <p className="font-display text-amber-300 text-xs tracking-widest mb-1">{es ? "// NIVELES DE RAREZA" : "// RARITY TIERS"}</p>
           <p className="font-mono text-[10px] text-white/60 mb-2">
