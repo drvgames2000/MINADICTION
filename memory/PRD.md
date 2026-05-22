@@ -1,49 +1,47 @@
 # MINADICTION — PRD
 
 ## Original Problem Statement (es)
-Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para minar, 12 minerales progresivos, cuentas de usuario (MongoDB+JWT), mejoras (spawn speed, fortune, magic mine), tienda, estadísticas, hitos por mineral y reliquias.
+Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para minar, 12 minerales progresivos, cuentas de usuario (MongoDB+JWT), mejoras, tienda, estadísticas, hitos por mineral y reliquias.
 
 ## Implemented (cumulative)
-- ✅ JWT auth, MongoDB user store, Game state CRUD with auto-save.
-- ✅ 15×15 grid with **drag-mine cursor INTERPOLATION** — between consecutive mousemove events, samples every 10px so fast cursor drags never skip cells (with per-batch dedup).
-- ✅ 12 minerals with progressive level unlocks, 9 rarities + milestones.
+- ✅ JWT auth, MongoDB game state with auto-save.
+- ✅ 15×15 grid with drag-mine cursor INTERPOLATION (samples every 10px).
+- ✅ 12 minerals, 9 rarities + milestones, 100-level XP curve.
 - ✅ Auto-mining (unlocks at 100K XP), 10 levels per mineral.
 - ✅ Shop upgrades: spawn_speed, fortune, magic_mine.
-- ✅ Market: per-mineral qty + MAX + Sell All + **🔓/🔒 padlock per mineral** to block from selling.
-- ✅ Hitos, Stats, Awards, Wikia, Leaderboard tabs.
-- ✅ Relic system with `kind` taxonomy:
-  - **Super Coal Pickaxe** (sell) — coal sell ×1.5^L. Cost cascade from coal.
-  - **Copper Gear** (sell) — copper sell ×1.5^L. Cost cascade from copper (no coal).
-  - **Helmet of Knowledge** (xp) — XP gain ×(1+0.1·L), reaches ×2 at L10. Cost growth +1000 each level and adds the next mineral.
-  - **Gran Veta** (spawn_boost) — manual mining of iron/silver/gold/platinum triggers a 1s spawn-rate boost of 4%·L (single non-stacking window). Cost: 4000 of each of the 4 heavy metals at L1, ×4 per level.
-- ✅ **Relic PIN** (one at a time) reserves next-level cost from selling.
-- ✅ Relic art: detailed SVGs — Pickaxe, Copper Gear, Knowledge Helmet, and **Gran Veta as a rocky ore vein** with 4 distinct deposits (iron/silver/gold/platinum).
-- ✅ PIN button positioned absolute top-right of card so names never get truncated.
+- ✅ Market with 🔓/🔒 padlock per mineral (excludes locked ones from Sell All).
+- ✅ 4 relics with `kind` taxonomy:
+  - **Super Coal Pickaxe** (sell) — coal sell ×1.5^L.
+  - **Copper Gear** (sell) — copper sell ×1.5^L.
+  - **Helmet of Knowledge** (xp) — XP gain ×(1+0.1·L), ×2 at L10.
+  - **Gran Veta** (spawn_boost) — manual heavy-metal mining triggers a 1s spawn-rate boost of 4%·L.
+- ✅ Relic PIN (one at a time) reserves next-level cost from selling.
+- ✅ **(2026-02) 12 EXTRACTORS** (Carbonador, Cobreador, Hierrador, Plateador, Dorador, Platinador, Rubiador, Esmeraldador, Diamantador, Mitrilador, Alejandrinador, Opalonador):
+  - Infinite levels per mineral.
+  - Cost(L) = mineral.sell·50·L + (mineral.sell/2)·L(L-1)/2.
+  - Effect: per-mineral counter increments by 1 on each MANUAL mine (rarity-ignored). When counter ≥ threshold (= sell·50), award `(sell/2)·level` extra units and carry the remainder.
+  - Auto-mining does NOT tick the counter or trigger bonus.
+  - Locked until state.level ≥ mineral.minLevel.
+- ✅ **(2026-02) Audio bug fix**: silver/platinum/mythril/alexandrite/blackopal had no procedural mining sound recipes; added all 5 with distinct timbres. voidstone (orphan) removed.
 
 ## Architecture
-- Backend: FastAPI + MongoDB (motor). JWT bearer.
-- Frontend: React 19 + Tailwind. Custom SVGs, procedural Web Audio sparks.
-- Relics config: `/app/frontend/src/lib/gameConfig.js` (`kind: sell | xp | spawn_boost`).
-- Spawn boost is implemented via refs (`spawnBoostUntilRef`, `spawnBoostMultRef`) so it doesn't trigger React re-renders. The spawn loop's `scheduleNext` checks `Date.now() < spawnBoostUntilRef.current` and multiplies the interval by the cached factor.
-- Migration: `ensureFields` rewrites legacy `relics.gran_beta` → `relics.gran_veta` and `pinned_relic === "gran_beta"` → `"gran_veta"`.
+- Backend: FastAPI + MongoDB. Pydantic GameStateIn accepts optional extractors/hand_mine_count/relics/pinned_relic/sell_locks dicts.
+- Frontend: React 19 + Tailwind. Custom SVGs, procedural Web Audio.
+- Extractor counter lives in state.hand_mine_count (per mineral). Bonus applied inside `applyMine` setState callback for atomic update.
 
 ## Tests Passing
-- pytest backend: 4/4 pin/lock (iteration 6) + 5/5 gran_veta (iteration 7, renamed from gran_beta) + 8/8 mining_backend regression = **17/17 backend green**.
-- Frontend e2e (iteration 6): PIN + padlock features 100%.
-- Frontend iteration 7: code review confirmed every cost formula, effect string, SVG branch, and ref-based trigger match spec (Playwright UI run hit sandbox egress 403 — not an app bug).
-- Visual confirmation: Gran Veta renders as a rocky chunk with the 4 metal deposits embedded.
+- Backend pytest: 8 mining_backend + 4 pin_lock + 5 gran_veta + 5 extractors = **22/22 green**.
+- Frontend e2e: PIN+padlock (it6), Gran Veta math (it7a), Extractor UI (it7b) all 100%.
 
 ## P1 Backlog
-- Refactor `Game.jsx` (~1240 lines) into per-panel files.
-- Auto-clear `pinned_relic` when relic reaches max level.
-- Sound effects per mineral type (Web Audio API).
+- Refactor `Game.jsx` (~1366 lines) into per-panel files.
 - Visual indicator (badge/glow) when Gran Veta spawn boost is active.
+- Auto-clear pinned_relic when relic reaches max level.
 
 ## P2 Backlog
-- Daily login bonus / streaks.
-- Prestige reset for late game.
+- Daily login bonus / streaks, prestige reset.
 - Sound volume slider, email password reset.
-- More relics (gem-tier passive — e.g. ruby crit-double, mythril rarity-bias).
+- More relics (gem-tier passives: ruby crit-double, mythril rarity-bias).
 
 ## Test Credentials
 See `/app/memory/test_credentials.md` — `miner@test.com / miner123`.
