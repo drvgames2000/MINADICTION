@@ -4,50 +4,46 @@
 Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para minar, 12 minerales progresivos, cuentas de usuario (MongoDB+JWT), mejoras (spawn speed, fortune, magic mine), tienda, estadísticas, hitos por mineral y reliquias.
 
 ## Implemented (cumulative)
-- ✅ JWT auth (email+password+username), bcrypt, MongoDB user store.
-- ✅ Game state CRUD (GET/PUT/reset), auto-save ~5s + on unload.
-- ✅ 15×15 grid, drag-to-mine via global mousemove + elementFromPoint.
-- ✅ 12 minerals with custom SVGs and progressive level unlocks.
-- ✅ Dynamic XP thresholds, 100 max level.
-- ✅ 9 rarities, per-mineral milestone system, rarity visuals.
+- ✅ JWT auth, MongoDB user store, Game state CRUD with auto-save.
+- ✅ 15×15 grid with **drag-mine cursor INTERPOLATION** — between consecutive mousemove events, samples every 10px so fast cursor drags never skip cells (with per-batch dedup).
+- ✅ 12 minerals with progressive level unlocks, 9 rarities + milestones.
 - ✅ Auto-mining (unlocks at 100K XP), 10 levels per mineral.
 - ✅ Shop upgrades: spawn_speed, fortune, magic_mine.
-- ✅ Custom info panel (bottom-centered, click-to-open).
-- ✅ Market: per-mineral quantity + MAX toggle + Sell All button.
+- ✅ Market: per-mineral qty + MAX + Sell All + **🔓/🔒 padlock per mineral** to block from selling.
 - ✅ Hitos, Stats, Awards, Wikia, Leaderboard tabs.
-- ✅ **Relic PIN** — pin one relic to reserve its next-level cost from selling (state.pinned_relic).
-- ✅ **Mineral SELL LOCK** — padlock 🔓/🔒 per mineral in Market, blocks individual sell and Sell All exclusion (state.sell_locks).
-- ✅ **(2026-02) 3 relics shipped:**
-  - **Super Coal Pickaxe** (kind: sell) — coal sell ×1.5 per level. Cost cascade starting at coal (1000 base ×5 each tier back).
-  - **Copper Gear** (kind: sell) — copper sell ×1.5 per level. Same cascade but starting at copper (no coal ever used).
-  - **Helmet of Knowledge** (kind: xp) — XP gain ×(1+0.1·L) at LV L (×1.1 → ×2.0 at LV 10). Cost: at level L uses minerals 0..L+1 with `cost(i) = (L+2-i)×1000` (L1: 3K coal/2K copper/1K iron; L2: +silver; ... L10: all 12 minerals).
-- ✅ **(2026-02) Relic visual redesign**: new SVGs — Pickaxe with horizontal head + vertical wooden handle + coal lump; Copper Gear with 8 teeth + spokes + hex bolt; Helmet with headlamp + light beams + emblem.
-- ✅ **(2026-02) PIN button moved to absolute top-right** — relic names no longer truncated.
-- ✅ **(2026-02) XP relic multiplier applied** in `applyMine` — `xpGain = round(baseXpGain × relicXpMultiplier(state))`.
+- ✅ Relic system with `kind` taxonomy:
+  - **Super Coal Pickaxe** (sell) — coal sell ×1.5^L. Cost cascade from coal.
+  - **Copper Gear** (sell) — copper sell ×1.5^L. Cost cascade from copper (no coal).
+  - **Helmet of Knowledge** (xp) — XP gain ×(1+0.1·L), reaches ×2 at L10. Cost growth +1000 each level and adds the next mineral.
+  - **Gran Veta** (spawn_boost) — manual mining of iron/silver/gold/platinum triggers a 1s spawn-rate boost of 4%·L (single non-stacking window). Cost: 4000 of each of the 4 heavy metals at L1, ×4 per level.
+- ✅ **Relic PIN** (one at a time) reserves next-level cost from selling.
+- ✅ Relic art: detailed SVGs — Pickaxe, Copper Gear, Knowledge Helmet, and **Gran Veta as a rocky ore vein** with 4 distinct deposits (iron/silver/gold/platinum).
+- ✅ PIN button positioned absolute top-right of card so names never get truncated.
 
 ## Architecture
 - Backend: FastAPI + MongoDB (motor). JWT bearer.
 - Frontend: React 19 + Tailwind. Custom SVGs, procedural Web Audio sparks.
-- Relics config: `/app/frontend/src/lib/gameConfig.js` (RELICS object with `kind: "sell"|"xp"`, `targetMineral` optional, `cost(toLevel)`).
-- Relic art: `/app/frontend/src/components/RelicArt.jsx` (locked = black silhouette, unlocked = full color).
+- Relics config: `/app/frontend/src/lib/gameConfig.js` (`kind: sell | xp | spawn_boost`).
+- Spawn boost is implemented via refs (`spawnBoostUntilRef`, `spawnBoostMultRef`) so it doesn't trigger React re-renders. The spawn loop's `scheduleNext` checks `Date.now() < spawnBoostUntilRef.current` and multiplies the interval by the cached factor.
+- Migration: `ensureFields` rewrites legacy `relics.gran_beta` → `relics.gran_veta` and `pinned_relic === "gran_beta"` → `"gran_veta"`.
 
 ## Tests Passing
-- pytest backend: 4/4 pin/lock persistence.
-- 8/8 auth + state CRUD + leaderboard.
-- Frontend e2e (iteration_6.json): 100% on pin/lock features.
-- Visual confirmation: all 3 relics render correctly unlocked at LV 3/2/1; PIN button non-overlapping.
-- Math verified: helmet cost formula exact; gear cascade skips coal; pickaxe unchanged.
+- pytest backend: 4/4 pin/lock (iteration 6) + 5/5 gran_veta (iteration 7, renamed from gran_beta) + 8/8 mining_backend regression = **17/17 backend green**.
+- Frontend e2e (iteration 6): PIN + padlock features 100%.
+- Frontend iteration 7: code review confirmed every cost formula, effect string, SVG branch, and ref-based trigger match spec (Playwright UI run hit sandbox egress 403 — not an app bug).
+- Visual confirmation: Gran Veta renders as a rocky chunk with the 4 metal deposits embedded.
 
 ## P1 Backlog
-- Refactor `Game.jsx` (>1200 lines) into per-panel files.
+- Refactor `Game.jsx` (~1240 lines) into per-panel files.
 - Auto-clear `pinned_relic` when relic reaches max level.
 - Sound effects per mineral type (Web Audio API).
+- Visual indicator (badge/glow) when Gran Veta spawn boost is active.
 
 ## P2 Backlog
 - Daily login bonus / streaks.
 - Prestige reset for late game.
 - Sound volume slider, email password reset.
-- More relics (iron, silver, gold tier — each could have a unique passive).
+- More relics (gem-tier passive — e.g. ruby crit-double, mythril rarity-bias).
 
 ## Test Credentials
 See `/app/memory/test_credentials.md` — `miner@test.com / miner123`.

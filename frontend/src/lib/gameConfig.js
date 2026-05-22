@@ -255,10 +255,10 @@ export const RELICS = {
       return cost;
     },
   },
-  gran_beta: {
-    id: "gran_beta",
-    name: "Gran Beta",
-    desc: "Hand-mining iron, silver, gold or platinum triggers a 1-second spawn-rate boost of 4% per level (single window, refreshes on every trigger).",
+  gran_veta: {
+    id: "gran_veta",
+    name: "Gran Veta",
+    desc: "A rich ore vein. Hand-mining iron, silver, gold or platinum triggers a 1-second spawn-rate boost of 4% per level (single window, refreshes on every trigger).",
     maxLevel: 10,
     kind: "spawn_boost",
     triggerMinerals: ["iron", "silver", "gold", "platinum"],

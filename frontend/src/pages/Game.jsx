@@ -32,6 +32,13 @@ function ensureFields(state) {
   const cleanUpgrades = isV2
     ? { spawn_speed: u.spawn_speed || 0, fortune: u.fortune || 0, magic_mine: u.magic_mine || 0 }
     : { spawn_speed: 0, fortune: 0, magic_mine: 0 };
+  const rawRelics = state.relics || {};
+  // Migrate legacy "gran_beta" key to "gran_veta" (renamed for accuracy: veta = ore vein in Spanish)
+  const migratedRelics = { ...rawRelics };
+  if (migratedRelics.gran_beta != null && migratedRelics.gran_veta == null) {
+    migratedRelics.gran_veta = migratedRelics.gran_beta;
+  }
+  delete migratedRelics.gran_beta;
   return {
     level: computeLevelFromXp(xp),
     xp,
@@ -40,8 +47,8 @@ function ensureFields(state) {
     mineral_progress: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.mineral_progress || {}) },
     automine: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.automine || {}) },
     upgrades: cleanUpgrades,
-    relics: { super_coal_pickaxe: 0, copper_gear: 0, knowledge_helmet: 0, gran_beta: 0, ...(state.relics || {}) },
-    pinned_relic: state.pinned_relic || null,
+    relics: { super_coal_pickaxe: 0, copper_gear: 0, knowledge_helmet: 0, gran_veta: 0, ...migratedRelics },
+    pinned_relic: state.pinned_relic === "gran_beta" ? "gran_veta" : (state.pinned_relic || null),
     sell_locks: { ...(state.sell_locks || {}) },
     stats: {
       total_mined: 0,
@@ -199,11 +206,11 @@ export default function Game() {
     if (byAuto) {
       setRayStrikes((rs) => [...rs, { id: Date.now() + Math.random(), cellIdx: idx }]);
     } else {
-      // Gran Beta: manual mining of iron/silver/gold/platinum refreshes spawn-rate boost (1s).
+      // Gran Veta: manual mining of iron/silver/gold/platinum refreshes spawn-rate boost (1s).
       const sNow = stateRef.current;
-      const gbLvl = sNow?.relics?.gran_beta || 0;
+      const gbLvl = sNow?.relics?.gran_veta || 0;
       if (gbLvl > 0) {
-        const cfg = RELICS.gran_beta;
+        const cfg = RELICS.gran_veta;
         if (cfg.triggerMinerals.includes(mineralKey)) {
           spawnBoostMultRef.current = Math.max(0.1, 1 - cfg.effectPerLevel * gbLvl);
           spawnBoostUntilRef.current = Date.now() + cfg.buffDuration;

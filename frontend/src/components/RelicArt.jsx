@@ -4,7 +4,7 @@ export function RelicArt({ relicId, locked = false, size = 80 }) {
     case "super_coal_pickaxe": return <SuperCoalPickaxe locked={locked} size={size} />;
     case "copper_gear":        return <CopperGear locked={locked} size={size} />;
     case "knowledge_helmet":   return <KnowledgeHelmet locked={locked} size={size} />;
-    case "gran_beta":          return <GranBeta locked={locked} size={size} />;
+    case "gran_veta":          return <GranVeta locked={locked} size={size} />;
     default: return null;
   }
 }
@@ -302,74 +302,109 @@ function KnowledgeHelmet({ locked, size }) {
 }
 
 
-// ---------- 4. GRAN BETA (greek β with the 4 heavy-metal bands) ----------
-function GranBeta({ locked, size }) {
-  // Path of a stylized Greek beta — vertical stem on the left, with two lobes on the right.
-  // We render it as a "thick" outline filled with a 4-band gradient (iron, silver, gold, platinum).
-  // Outline path (stroke gives the thickness).
-  const betaOutline = "M 36 88 L 36 18 Q 36 12 42 12 L 60 12 Q 76 12 76 28 Q 76 40 64 44 Q 80 46 80 60 Q 80 78 60 78 L 36 78";
+// ---------- 4. GRAN VETA (rocky ore vein with iron + silver + gold + platinum deposits) ----------
+function GranVeta({ locked, size }) {
+  // Irregular rocky chunk silhouette
+  const rockPath = "M 14 32 Q 8 22 18 16 L 36 12 Q 52 8 66 14 L 84 18 Q 94 26 90 38 L 88 56 Q 92 70 82 80 L 64 88 Q 50 94 36 88 L 18 82 Q 6 72 12 60 L 14 32 Z";
   if (locked) {
     return (
       <svg width={size} height={size} viewBox="0 0 100 100">
-        <g fill="none" stroke="#000" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round">
-          <path d={betaOutline} />
-        </g>
+        <path d={rockPath} fill="#000" stroke="#000" strokeWidth="2" strokeLinejoin="round" />
       </svg>
     );
   }
   return (
     <svg width={size} height={size} viewBox="0 0 100 100">
       <defs>
-        {/* 4-stop vertical gradient: iron (top), silver, gold, platinum (bottom) */}
-        <linearGradient id="gb-bands" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%"   stopColor="#A8A29E" /> {/* iron */}
-          <stop offset="25%"  stopColor="#5C5751" />
-          <stop offset="26%"  stopColor="#F1F5F9" /> {/* silver */}
-          <stop offset="50%"  stopColor="#94A3B8" />
-          <stop offset="51%"  stopColor="#FBBF24" /> {/* gold */}
-          <stop offset="75%"  stopColor="#B45309" />
-          <stop offset="76%"  stopColor="#E0F2FE" /> {/* platinum */}
-          <stop offset="100%" stopColor="#7DD3FC" />
+        <linearGradient id="gv-rock" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%"   stopColor="#52525B" />
+          <stop offset="50%"  stopColor="#3F3F46" />
+          <stop offset="100%" stopColor="#1C1917" />
         </linearGradient>
-        <linearGradient id="gb-hi" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%"   stopColor="rgba(255,255,255,0.55)" />
-          <stop offset="50%"  stopColor="rgba(255,255,255,0)" />
-          <stop offset="100%" stopColor="rgba(0,0,0,0.35)" />
-        </linearGradient>
-        <filter id="gb-shadow" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="0.8" />
-        </filter>
+        {/* Iron — bluish grey */}
+        <radialGradient id="gv-iron" cx="40%" cy="35%" r="65%">
+          <stop offset="0%"   stopColor="#E5E7EB" />
+          <stop offset="50%"  stopColor="#A8A29E" />
+          <stop offset="100%" stopColor="#3F3F46" />
+        </radialGradient>
+        {/* Silver — bright white-silver */}
+        <radialGradient id="gv-silver" cx="40%" cy="35%" r="65%">
+          <stop offset="0%"   stopColor="#FFFFFF" />
+          <stop offset="50%"  stopColor="#F1F5F9" />
+          <stop offset="100%" stopColor="#94A3B8" />
+        </radialGradient>
+        {/* Gold */}
+        <radialGradient id="gv-gold" cx="40%" cy="35%" r="65%">
+          <stop offset="0%"   stopColor="#FEF3C7" />
+          <stop offset="50%"  stopColor="#FBBF24" />
+          <stop offset="100%" stopColor="#92400E" />
+        </radialGradient>
+        {/* Platinum — pale icy cyan */}
+        <radialGradient id="gv-platinum" cx="40%" cy="35%" r="65%">
+          <stop offset="0%"   stopColor="#FFFFFF" />
+          <stop offset="50%"  stopColor="#E0F2FE" />
+          <stop offset="100%" stopColor="#0E7490" />
+        </radialGradient>
       </defs>
 
-      {/* Outer dark stroke for definition */}
-      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-        <path d={betaOutline} stroke="#0F172A" strokeWidth="16" />
-        {/* Main bands (4 metals) */}
-        <path d={betaOutline} stroke="url(#gb-bands)" strokeWidth="13" />
-        {/* Inner highlight */}
-        <path d={betaOutline} stroke="url(#gb-hi)" strokeWidth="6" opacity="0.7" />
+      {/* Rocky chunk body */}
+      <path
+        d={rockPath}
+        fill="url(#gv-rock)"
+        stroke="#0A0A0A"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Rock cracks */}
+      <path d="M 22 30 L 38 38 L 30 52 L 46 60" fill="none" stroke="rgba(0,0,0,0.55)" strokeWidth="1" strokeLinecap="round" />
+      <path d="M 64 24 L 58 36 L 72 44 L 64 58 L 76 66" fill="none" stroke="rgba(0,0,0,0.55)" strokeWidth="1" strokeLinecap="round" />
+      <path d="M 32 70 L 50 78" fill="none" stroke="rgba(0,0,0,0.45)" strokeWidth="1" strokeLinecap="round" />
+      {/* Rock highlights */}
+      <path d="M 18 24 Q 30 18 44 18" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="1" strokeLinecap="round" />
+      <path d="M 72 20 Q 80 24 86 32" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="0.8" strokeLinecap="round" />
+
+      {/* ─── 4 METAL DEPOSITS embedded in the rock ─── */}
+
+      {/* IRON — top-left cluster of angular crystals */}
+      <g>
+        <polygon points="22,30 30,26 34,32 30,38 24,38 20,34" fill="url(#gv-iron)" stroke="#27272A" strokeWidth="0.8" strokeLinejoin="round" />
+        <polygon points="30,38 36,36 38,42 32,44 28,42" fill="url(#gv-iron)" stroke="#27272A" strokeWidth="0.8" strokeLinejoin="round" />
+        <polygon points="22,30 26,28 28,32 24,34" fill="rgba(255,255,255,0.5)" />
       </g>
 
-      {/* Band separators (thin dark lines crossing the stem) */}
-      <line x1="28" y1="32" x2="44" y2="32" stroke="rgba(0,0,0,0.7)" strokeWidth="1" />
-      <line x1="28" y1="50" x2="44" y2="50" stroke="rgba(0,0,0,0.7)" strokeWidth="1" />
-      <line x1="28" y1="68" x2="44" y2="68" stroke="rgba(0,0,0,0.7)" strokeWidth="1" />
+      {/* SILVER — top-right shiny cluster */}
+      <g>
+        <polygon points="62,22 70,18 76,24 74,30 66,32 60,28" fill="url(#gv-silver)" stroke="#475569" strokeWidth="0.8" strokeLinejoin="round" />
+        <polygon points="70,30 78,30 78,38 72,40 68,34" fill="url(#gv-silver)" stroke="#475569" strokeWidth="0.8" strokeLinejoin="round" />
+        <polygon points="62,22 66,20 68,24 64,26" fill="rgba(255,255,255,0.85)" />
+        <circle cx="74" cy="34" r="1.2" fill="rgba(255,255,255,0.9)" />
+      </g>
 
-      {/* Tiny metal dots flanking the stem to underline the 4 metals */}
-      <circle cx="20" cy="22"  r="2.5" fill="#A8A29E" stroke="#0F172A" strokeWidth="0.6" />
-      <circle cx="20" cy="40"  r="2.5" fill="#F1F5F9" stroke="#0F172A" strokeWidth="0.6" />
-      <circle cx="20" cy="58"  r="2.5" fill="#FBBF24" stroke="#0F172A" strokeWidth="0.6" />
-      <circle cx="20" cy="76"  r="2.5" fill="#E0F2FE" stroke="#0F172A" strokeWidth="0.6" />
-      {/* Faint glow on dots */}
-      <circle cx="20" cy="22" r="0.7" fill="rgba(255,255,255,0.9)" />
-      <circle cx="20" cy="40" r="0.7" fill="rgba(255,255,255,0.95)" />
-      <circle cx="20" cy="58" r="0.7" fill="rgba(255,255,255,0.85)" />
-      <circle cx="20" cy="76" r="0.7" fill="rgba(255,255,255,0.95)" />
+      {/* GOLD — bottom-left nuggets */}
+      <g>
+        <ellipse cx="28" cy="62" rx="6" ry="5" fill="url(#gv-gold)" stroke="#78350F" strokeWidth="0.8" />
+        <ellipse cx="36" cy="70" rx="5" ry="4" fill="url(#gv-gold)" stroke="#78350F" strokeWidth="0.8" />
+        <ellipse cx="20" cy="68" rx="3.5" ry="3" fill="url(#gv-gold)" stroke="#78350F" strokeWidth="0.7" />
+        <circle cx="26" cy="60" r="1.4" fill="rgba(255,251,235,0.9)" />
+        <circle cx="35" cy="69" r="1" fill="rgba(255,251,235,0.85)" />
+      </g>
 
-      {/* Speed lines suggesting the buff */}
-      <path d="M 86 22 L 96 18" stroke="#FBBF24" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
-      <path d="M 86 50 L 98 48" stroke="#F1F5F9" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
-      <path d="M 86 78 L 96 82" stroke="#7DD3FC" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
+      {/* PLATINUM — bottom-right pale crystals */}
+      <g>
+        <polygon points="58,62 66,60 70,66 68,72 60,74 54,68" fill="url(#gv-platinum)" stroke="#0E7490" strokeWidth="0.8" strokeLinejoin="round" />
+        <polygon points="70,66 76,66 78,72 72,76 68,72" fill="url(#gv-platinum)" stroke="#0E7490" strokeWidth="0.8" strokeLinejoin="round" />
+        <polygon points="58,62 62,60 64,64 60,66" fill="rgba(255,255,255,0.9)" />
+        <circle cx="73" cy="71" r="1.1" fill="rgba(255,255,255,0.95)" />
+      </g>
+
+      {/* Tiny sparkles scattered over the metals */}
+      <g fill="rgba(255,255,255,0.85)">
+        <circle cx="26" cy="32" r="0.6" />
+        <circle cx="67" cy="26" r="0.7" />
+        <circle cx="32" cy="64" r="0.5" />
+        <circle cx="64" cy="68" r="0.6" />
+      </g>
     </svg>
   );
 }
+

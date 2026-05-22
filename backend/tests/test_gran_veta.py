@@ -1,5 +1,5 @@
 """Backend tests for Gran Beta relic (iteration 7).
-Validates DEFAULT_RELICS has gran_beta, PUT persists gran_beta level,
+Validates DEFAULT_RELICS has gran_veta, PUT persists gran_veta level,
 and backward-compat (no pinned_relic / sell_locks payload still accepted)."""
 import os
 import pytest
@@ -27,23 +27,23 @@ def headers(token):
     return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
 
-# Default relics must contain all 4 keys including gran_beta
-def test_default_relics_has_gran_beta(headers):
+# Default relics must contain all 4 keys including gran_veta
+def test_default_relics_has_gran_veta(headers):
     r = requests.get(f"{BASE_URL}/api/game/state", headers=headers)
     assert r.status_code == 200
     s = r.json()
     assert "relics" in s
     relics = s["relics"]
-    for k in ["super_coal_pickaxe", "copper_gear", "knowledge_helmet", "gran_beta"]:
+    for k in ["super_coal_pickaxe", "copper_gear", "knowledge_helmet", "gran_veta"]:
         assert k in relics, f"relics missing {k}; got keys={list(relics.keys())}"
 
 
 # Reset to ensure clean default shape
-def test_reset_produces_gran_beta_default_zero(headers):
+def test_reset_produces_gran_veta_default_zero(headers):
     r = requests.post(f"{BASE_URL}/api/game/reset", headers=headers)
     assert r.status_code == 200
     s = r.json()
-    assert s["relics"]["gran_beta"] == 0
+    assert s["relics"]["gran_veta"] == 0
     assert s["relics"]["super_coal_pickaxe"] == 0
     assert s["relics"]["copper_gear"] == 0
     assert s["relics"]["knowledge_helmet"] == 0
@@ -70,22 +70,22 @@ def _payload(state, **overrides):
     return p
 
 
-# PUT gran_beta lvl 5 + pinned + sell_locks → GET back
-def test_put_gran_beta_level_pinned_and_locks_persist(headers):
+# PUT gran_veta lvl 5 + pinned + sell_locks → GET back
+def test_put_gran_veta_level_pinned_and_locks_persist(headers):
     r = requests.get(f"{BASE_URL}/api/game/state", headers=headers)
     s = r.json()
     p = _payload(
         s,
-        relics={**s.get("relics", {}), "gran_beta": 5},
-        pinned_relic="gran_beta",
+        relics={**s.get("relics", {}), "gran_veta": 5},
+        pinned_relic="gran_veta",
         sell_locks={"iron": True, "gold": True, "silver": False},
     )
     r2 = requests.put(f"{BASE_URL}/api/game/state", headers=headers, json=p)
     assert r2.status_code == 200, r2.text
 
     fetched = requests.get(f"{BASE_URL}/api/game/state", headers=headers).json()
-    assert fetched["relics"]["gran_beta"] == 5
-    assert fetched["pinned_relic"] == "gran_beta"
+    assert fetched["relics"]["gran_veta"] == 5
+    assert fetched["pinned_relic"] == "gran_veta"
     assert fetched["sell_locks"]["iron"] is True
     assert fetched["sell_locks"]["gold"] is True
     assert fetched["sell_locks"]["silver"] is False
@@ -97,7 +97,7 @@ def test_put_without_pinned_or_locks_backward_compat(headers):
         "level": 1, "xp": 0, "coins": 0,
         "inventory": {}, "stats": {"total_mined": 0}, "achievements": [],
         "mineral_progress": {}, "automine": {}, "upgrades": {},
-        "relics": {"gran_beta": 2},
+        "relics": {"gran_veta": 2},
     }
     r = requests.put(f"{BASE_URL}/api/game/state", headers=headers, json=minimal)
     assert r.status_code == 200, r.text
