@@ -25,7 +25,7 @@ function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
-        <Toaster theme="dark" position="top-right" toastOptions={{
+        <Toaster theme="dark" position="bottom-center" toastOptions={{
           style: { background: "rgba(0,0,0,0.85)", border: "1px solid rgba(255,255,255,0.1)", color: "white", fontFamily: "JetBrains Mono, monospace" }
         }} />
       </AuthProvider>
