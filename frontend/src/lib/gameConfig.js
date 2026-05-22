@@ -180,6 +180,46 @@ export const SHOP_UPGRADES = {
 
 export const SHOP_UPGRADE_KEYS = Object.keys(SHOP_UPGRADES);
 
+// ---------- EXTRACTORS (one per mineral, infinite levels, manual-mine triggered) ----------
+// Effect: each manual mine of mineral M increments a per-mineral counter.
+// When the counter hits its threshold, the player is awarded `effect × level` extra units of M.
+// Counters tick at 1 per manual cell mined, regardless of rarity (each cell = 1).
+// Threshold = mineral.sell × 50; effect = mineral.sell / 2.
+// Cost(L)  = step × L + delta × L(L-1)/2  where step = mineral.sell × 50 and delta = mineral.sell / 2.
+// e.g. coal: step=100, delta=1 → L1=100, L2=201, L3=303, L4=406, L5=510 ...
+//      copper: step=200, delta=2 → L1=200, L2=402, L3=606, L4=812 ...
+const EXTRACTOR_NAMES = {
+  coal:        "Carbonador",
+  copper:      "Cobreador",
+  iron:        "Hierrador",
+  silver:      "Plateador",
+  gold:        "Dorador",
+  platinum:    "Platinador",
+  ruby:        "Rubiador",
+  emerald:     "Esmeraldador",
+  diamond:     "Diamantador",
+  mythril:     "Mitrilador",
+  alexandrite: "Alejandrinador",
+  blackopal:   "Opalonador",
+};
+export const EXTRACTOR_THRESHOLD = (mineralKey) => MINERALS[mineralKey].sell * 50;
+export const EXTRACTOR_EFFECT    = (mineralKey) => MINERALS[mineralKey].sell / 2;
+export const EXTRACTOR_COST      = (mineralKey, level) => {
+  const step  = MINERALS[mineralKey].sell * 50;
+  const delta = MINERALS[mineralKey].sell / 2;
+  return step * level + delta * level * (level - 1) / 2;
+};
+export const EXTRACTORS = Object.fromEntries(
+  MINERAL_ORDER.map((k) => [k, {
+    id: `extractor_${k}`,
+    mineralKey: k,
+    name: EXTRACTOR_NAMES[k],
+    threshold: EXTRACTOR_THRESHOLD(k),
+    effect:    EXTRACTOR_EFFECT(k),
+    cost:      (lvl) => EXTRACTOR_COST(k, lvl + 1),  // pass current level, returns cost of next
+  }])
+);
+
 // ---------- AUTO-MINE ----------
 export const AUTOMINE_UNLOCK_XP = 100000;
 

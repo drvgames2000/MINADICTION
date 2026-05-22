@@ -64,10 +64,24 @@ const RECIPES = {
     tone({ freq: 360, type: "square", duration: 0.95, gain: 0.08, detune: -8 });
     noiseBurst({ duration: 0.18, gain: 0.14, filterFreq: 1800 });
   },
+  silver: () => {
+    // Bright bell-like chime with shimmer
+    tone({ freq: 1568, type: "triangle", duration: 0.9, gain: 0.13 });
+    tone({ freq: 2349, type: "sine",     duration: 0.95, gain: 0.07, attack: 0.01 });
+    tone({ freq: 3136, type: "sine",     duration: 0.6,  gain: 0.05, attack: 0.02 });
+    noiseBurst({ duration: 0.07, gain: 0.05, filterFreq: 5000 });
+  },
   gold: () => {
     tone({ freq: 880, type: "sine", duration: 1.0, gain: 0.14 });
     tone({ freq: 1320, type: "sine", duration: 1.0, gain: 0.08 });
     tone({ freq: 1760, type: "sine", duration: 0.9, gain: 0.05 });
+  },
+  platinum: () => {
+    // Pure, ethereal multi-octave sine — colder than gold
+    tone({ freq: 1244, type: "sine",     duration: 1.0, gain: 0.12 });
+    tone({ freq: 1865, type: "sine",     duration: 1.0, gain: 0.08, attack: 0.015 });
+    tone({ freq: 2489, type: "triangle", duration: 0.95, gain: 0.05, attack: 0.02 });
+    tone({ freq: 622,  type: "sine",     duration: 0.8, gain: 0.04 });
   },
   ruby: () => {
     tone({ freq: 1100, type: "triangle", duration: 1.0, gain: 0.13 });
@@ -85,11 +99,28 @@ const RECIPES = {
     tone({ freq: 3520, type: "sine", duration: 0.9, gain: 0.05 });
     noiseBurst({ duration: 0.06, gain: 0.05, filterFreq: 6000 });
   },
-  voidstone: () => {
-    tone({ freq: 55, type: "sine", duration: 1.0, gain: 0.18 });
-    tone({ freq: 110, type: "square", duration: 1.0, gain: 0.1, detune: 15 });
-    tone({ freq: 2200, type: "triangle", duration: 0.8, gain: 0.06 });
-    noiseBurst({ duration: 0.3, gain: 0.1, filterFreq: 200 });
+  mythril: () => {
+    // Magical crystalline harmonic with subtle chorus (detune)
+    tone({ freq: 1480, type: "triangle", duration: 1.0, gain: 0.12 });
+    tone({ freq: 1480, type: "sine",     duration: 1.0, gain: 0.06, detune: 12 });
+    tone({ freq: 2960, type: "sine",     duration: 0.95, gain: 0.06 });
+    tone({ freq: 3920, type: "sine",     duration: 0.8, gain: 0.04, attack: 0.05 });
+    noiseBurst({ duration: 0.05, gain: 0.04, filterFreq: 7000 });
+  },
+  alexandrite: () => {
+    // Color-shifting gem — two sweeping pure tones that briefly interleave
+    tone({ freq: 1175, type: "sine",     duration: 1.0, gain: 0.11 });
+    tone({ freq: 1480, type: "triangle", duration: 1.0, gain: 0.09, attack: 0.04 });
+    tone({ freq: 1865, type: "sine",     duration: 1.0, gain: 0.07, attack: 0.08 });
+    tone({ freq: 2349, type: "sine",     duration: 0.9, gain: 0.05, attack: 0.12 });
+  },
+  blackopal: () => {
+    // Deep mysterious bass with crystalline overtones
+    tone({ freq: 75,   type: "sine",     duration: 1.0, gain: 0.16 });
+    tone({ freq: 150,  type: "triangle", duration: 1.0, gain: 0.09, detune: 10 });
+    tone({ freq: 1600, type: "sine",     duration: 0.95, gain: 0.06, attack: 0.03 });
+    tone({ freq: 2400, type: "sine",     duration: 0.7, gain: 0.04, attack: 0.06 });
+    noiseBurst({ duration: 0.18, gain: 0.06, filterFreq: 280 });
   },
   levelup: () => {
     tone({ freq: 523.25, type: "triangle", duration: 0.25, gain: 0.18 });

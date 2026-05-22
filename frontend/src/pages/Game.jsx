@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
   AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
-  SHOP_UPGRADES, SHOP_UPGRADE_KEYS,
+  SHOP_UPGRADES, SHOP_UPGRADE_KEYS, EXTRACTORS,
   RELICS, RELIC_KEYS, relicSellMultiplier, relicXpMultiplier, computeSellPrice, reservedFor, sellableAmount,
   ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, nextMilestoneInfo,
   xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
@@ -50,6 +50,8 @@ function ensureFields(state) {
     relics: { super_coal_pickaxe: 0, copper_gear: 0, knowledge_helmet: 0, gran_veta: 0, ...migratedRelics },
     pinned_relic: state.pinned_relic === "gran_beta" ? "gran_veta" : (state.pinned_relic || null),
     sell_locks: { ...(state.sell_locks || {}) },
+    extractors: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.extractors || {}) },
+    hand_mine_count: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.hand_mine_count || {}) },
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -231,6 +233,31 @@ export default function Game() {
       const newInv = { ...prev.inventory, [mineralKey]: (prev.inventory[mineralKey] || 0) + yieldAmt };
       const newMP = { ...prev.mineral_progress, [mineralKey]: newProgress };
       const newRM = { ...prev.stats.rarity_mined, [rarityKey]: (prev.stats.rarity_mined[rarityKey] || 0) + 1 };
+
+      // EXTRACTOR bonus: only on MANUAL mining. Each manual cell = 1 toward the per-mineral counter,
+      // regardless of rarity. When the counter crosses the threshold, award (effect × level) extra
+      // units for every threshold passed. Counter keeps the remainder.
+      let newExtractorCount = prev.hand_mine_count || {};
+      if (!byAuto) {
+        const exLvl = prev.extractors?.[mineralKey] || 0;
+        if (exLvl > 0) {
+          const cfg = EXTRACTORS[mineralKey];
+          const prevCount = newExtractorCount[mineralKey] || 0;
+          const nextCount = prevCount + 1;
+          const triggers = Math.floor(nextCount / cfg.threshold);
+          if (triggers > 0) {
+            const bonus = triggers * cfg.effect * exLvl;
+            newInv[mineralKey] += bonus;
+            newExtractorCount = { ...newExtractorCount, [mineralKey]: nextCount - triggers * cfg.threshold };
+          } else {
+            newExtractorCount = { ...newExtractorCount, [mineralKey]: nextCount };
+          }
+        } else {
+          // Still tick the counter so it shows progress to the player once they unlock the extractor.
+          const prevCount = newExtractorCount[mineralKey] || 0;
+          newExtractorCount = { ...newExtractorCount, [mineralKey]: prevCount + 1 };
+        }
+      }
       const newStats = {
         ...prev.stats,
         total_mined: prev.stats.total_mined + 1,
@@ -264,6 +291,7 @@ export default function Game() {
         level: newLevel,
         inventory: newInv,
         mineral_progress: newMP,
+        hand_mine_count: newExtractorCount,
         stats: newStats,
       };
       const earned = ACHIEVEMENTS.filter((a) => !next.achievements.includes(a.id) && a.check(next));
@@ -514,6 +542,21 @@ export default function Game() {
     });
   };
 
+  const buyExtractor = (mineralKey) => {
+    setState((prev) => {
+      const cfg = EXTRACTORS[mineralKey];
+      const lvl = prev.extractors?.[mineralKey] || 0;
+      const cost = cfg.cost(lvl);
+      if (prev.coins < cost) { toast.error("Not enough coins"); return prev; }
+      toast.success(`${cfg.name} → Lv ${lvl + 1}`);
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        extractors: { ...prev.extractors, [mineralKey]: lvl + 1 },
+      };
+    });
+  };
+
   if (loading) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">Loading…</div>;
   if (user === false) return <Navigate to="/login" replace />;
   if (!state) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">Synchronizing mine…</div>;
@@ -760,7 +803,7 @@ export default function Game() {
           </div>
 
           {tab === "sell" && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} onToggleLock={toggleLock} />}
-          {tab === "shop" && <UpgradeShopPanel state={state} onBuy={buyUpgrade} />}
+          {tab === "shop" && <UpgradeShopPanel state={state} onBuy={buyUpgrade} onBuyExtractor={buyExtractor} />}
           {tab === "auto" && <AutoMinePanel state={state} onBuy={buyAutomine} />}
           {tab === "hitos" && <HitosPanel state={state} />}
           {tab === "relics" && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
@@ -1022,7 +1065,7 @@ function LeaderboardPanel({ rows, me }) {
 
 
 // ---------------- UPGRADE SHOP (buy with coins) ----------------
-function UpgradeShopPanel({ state, onBuy }) {
+function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
   return (
     <Panel title="SHOP">
       <p className="font-mono text-[10px] text-white/40 mb-2">Permanent enhancements. Paid in coins.</p>
@@ -1065,6 +1108,51 @@ function UpgradeShopPanel({ state, onBuy }) {
                 data-testid={`upgrade-${key}-btn`}
               >
                 {maxed ? "MAXED" : `BUY • ${fmt(cost)}`}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ───── EXTRACTORS section ───── */}
+      <p className="font-mono text-[10px] tracking-widest text-amber-200/60 mt-4 mb-2">// EXTRACTORS</p>
+      <p className="font-mono text-[10px] text-white/40 mb-2">
+        Every N manual mines of a mineral grants +effect·level extra units (counts each cell as 1, ignoring rarity).
+      </p>
+      <div className="space-y-1.5" data-testid="extractor-shop-panel">
+        {MINERAL_ORDER.map((mk) => {
+          const m = MINERALS[mk];
+          const unlocked = state.level >= m.minLevel;
+          const cfg = EXTRACTORS[mk];
+          const lvl = state.extractors?.[mk] || 0;
+          const cost = cfg.cost(lvl);
+          const counter = state.hand_mine_count?.[mk] || 0;
+          const pct = Math.min(100, (counter / cfg.threshold) * 100);
+          const curBonus = cfg.effect * lvl;
+          const nextBonus = cfg.effect * (lvl + 1);
+          return (
+            <div key={mk} className={`border p-1.5 space-y-1 ${unlocked ? "border-amber-300/15 bg-black/30" : "border-white/5 opacity-40"}`}>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <MineralIcon mineral={mk} size={16} />
+                  <p className="font-mono text-[10.5px] uppercase tracking-wider text-amber-100 truncate">{cfg.name}</p>
+                </div>
+                <p className="font-mono text-[10px] text-amber-300">LV {lvl}</p>
+              </div>
+              <div className="h-1 bg-white/10 overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-amber-400 to-amber-200 transition-all" style={{ width: `${pct}%` }} />
+              </div>
+              <div className="flex justify-between font-mono text-[9px] text-white/45">
+                <span>{fmtExact(counter)} / {fmtExact(cfg.threshold)}</span>
+                <span>+{fmt(curBonus)} → <span className="text-amber-300">+{fmt(nextBonus)}</span> / {fmt(cfg.threshold)}</span>
+              </div>
+              <button
+                onClick={() => onBuyExtractor(mk)}
+                disabled={!unlocked || state.coins < cost}
+                className="w-full py-1 border border-amber-300/40 bg-amber-300/5 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/5 disabled:hover:text-white font-mono text-[9.5px] tracking-widest"
+                data-testid={`extractor-${mk}-btn`}
+              >
+                {unlocked ? `LV ${lvl + 1} • ${fmt(cost)}` : "LOCKED"}
               </button>
             </div>
           );

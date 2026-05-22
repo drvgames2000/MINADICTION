@@ -1,0 +1,32 @@
+{
+  "summary": "Validated MINADICTION extractor feature + silver-sound fix end-to-end. Backend: 5/5 pytest pass (defaults present with all 12 mineral keys at 0, PUT/GET round-trip persists extractors+hand_mine_count, backward-compat PUT without the new fields accepted, reset restores defaults). Frontend: shop tab shows all 12 extractor cards with correct data-testid `extractor-<mineral>-btn`, Carbonador buyable at LV 1 cost 100 with the other 11 LOCKED at level 1, buying advances button text to 'LV 2 • 201' (cost formula step=100·L + 1·L(L-1)/2 verified), insufficient coins blocks the buy. Audio recipes confirmed via code review: silver, platinum, mythril, alexandrite, blackopal all defined with audible tones (silver uses 1568/2349/3136 Hz triangle+sine bell); voidstone removed; 12 mineral recipes + levelup are the only entries.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_extractors.py",
+    "/app/test_reports/pytest/extractor_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Game.jsx is 1366 lines — should be split into focused modules (UpgradeShopPanel, ExtractorsPanel, RelicsPanel, applyMine util) per the >700 line guideline.",
+    "applyMine extractor counter is correctly NOT incremented when byAuto=true (verified at L241 if !byAuto) — auto-mining will not tick or trigger bonus.",
+    "Counter ticks correctly at extractor level 0 (else branch at L255-259 just increments without ever crossing threshold) so players see progress; bonus only triggers when exLvl>0.",
+    "Multiple-threshold-in-one-mine math: triggers = floor(nextCount / threshold); bonus = triggers·effect·exLvl; remainder = nextCount - triggers·threshold. Correct.",
+    "Cost formula EXTRACTOR_COST = sell·50·L + (sell/2)·L(L-1)/2 matches spec for coal (100,201,303,406,510) and copper (200,402,606,812).",
+    "Audio recipes all use distinct timbres and only call tone()/noiseBurst() — no missing minerals. voidstone fully removed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_extractors.py"
+  ],
+  "success_rate": { "backend": "100% (5/5 pytest)", "frontend": "100% on extractor-shop UI checks (12 buttons present, lock states, buy increments level & cost, insufficient-coins block)" },
+  "test_credentials": "miner@test.com / miner123 (TestMiner)",
+  "seed_data_creation": "Used POST /api/game/reset then PUT /api/game/state to inject test scenarios: (a) coins=200 level=1 for buy/lock test, (b) extractors={coal:5,copper:3} + hand_mine_count={coal:99,copper:199} + coins=100000 + xp=1e9 for effect-scaling test. State was reset at start.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Test file /app/backend/tests/test_extractors.py covers extractor backend contract — re-run with REACT_APP_BACKEND_URL env var. Frontend extractor cards have data-testid 'extractor-<mineralKey>-btn' for all 12 minerals (coal..blackopal). Effect-on-mining test was not exercised via UI grid clicks (cell spawn is non-deterministic) but the logic was verified by code review at Game.jsx L237-260. Note: the app has a beforeunload autosave that may race with API PUT immediately followed by page.reload() — to inject state into the live UI deterministically, clear localStorage('mining_token') before reload or use a fresh page.goto.",
+  "rca of the issue": "No bug found in the new feature. Silver-sound bug was fixed by adding RECIPES.silver (and platinum/mythril/alexandrite/blackopal) in /app/frontend/src/lib/audio.js with bell-like 1568/2349/3136 Hz tones; voidstone removed (never spawned). Extractor feature: backend Pydantic model now declares extractors: Dict[str,int]={} and hand_mine_count: Dict[str,int]={} accepting any subset (backward compat). Frontend ensureFields fills the 12-key defaults on load. buyExtractor handler subtracts coins and increments level only when coins>=cost. EXTRACTOR bonus block in applyMine() correctly gates on !byAuto and exLvl>0, with proper remainder carry."
+}
