@@ -406,6 +406,7 @@ const DICT = {
     "auto.unlocked": "Auto-mining unlocked!",
     "auto.visit_tab": "Visit the Auto tab to start automating.",
     "auto.lv_up": "{name} auto-mine Lv {lvl}",
+    "auto.hint": "Generates minerals every 10s. Upgrade to produce greater amounts and rarities.",
 
     // ─── Hitos ──────────────────────────────────────────────
     "hitos.next": "Next: {name}",

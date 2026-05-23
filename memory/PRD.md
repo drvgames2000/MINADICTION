@@ -50,7 +50,13 @@ Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para m
   - `ensureConsent()` + `resetConsentForTesting()` exports in `/app/frontend/src/lib/admob.js`.
   - Auto-fires on game mount BEFORE the first ad request (per Google UMP policy).
   - "GESTIONAR CONSENTIMIENTO DE ANUNCIOS / MANAGE AD CONSENT" button in Settings → Legal.
-- ✅ **(2026-02) Grid performance fix + Buffs/Potions + Tiered Quests + Cosmetic stat bonuses**:
+- ✅ **(2026-02) Auto-mining v2 + cosmetic re-pricing + visual polish**:
+  - **Auto-mining rework**: Autominers no longer pull from the grid. Every 10s they GENERATE minerals directly into inventory + grant XP + tick milestone progress + accumulate rarity_mined stats. Yields per level scale as `[lvl, max(0,lvl-2), max(0,lvl-4), max(0,lvl-6), max(0,lvl-8)]` for `[common, uncommon, rare, epic, legendary]`. Frontend AutoMinePanel shows the yields preview per level + a "→ Nv N+1" hint. The `cell-isAutomined` visual was removed since the grid is no longer affected.
+  - **Backend offline-mining sync**: `compute_offline_gains()` rewritten to mirror v2 — 1/4 speed throttle, rarity_gains dict tracked per mineral and credited via apply_offline_gains. New users have `state.buffs` seeded correctly (was missing before).
+  - **Cosmetic re-pricing**: `bg_cave` 500 ♦ (+1 gem/pickup), `bg_deep` 500 ♦ (+1), `bg_lava` 1000 ♦ (+2).
+  - **Visual polish**: 3 animated grid backgrounds (`cave-dust` 14s, `deep-glow` 6s, `lava-pulse` 4s) with overlay particle pseudo-elements. New `.profile-frame-badge` circle with `frame-shimmer` 2.4s animation + color variants (amber/emerald/ruby) shown next to the player's name on the leaderboard.
+  - i18n: `auto.hint` added in ES + EN. Removed garbage EOF in i18n.js that was breaking the build.
+  - Tested: backend pytest 6/7 → 7/7 PASS after fixes; frontend screenshots confirm: Coal lv5 shows '+5 Comú · +3 Poco · +1 Raro', inventory ticks every 10s, Casa shows updated cyan-bordered gem prices.
   - **Performance**: Extracted `GridCell` as a `React.memo` component (lines 66-95 of Game.jsx). Spawn ticks and skill-tick re-renders no longer iterate 225 cells; only the cells whose own `cell` reference changed re-render. Fixes the slowdown after long idle.
   - **Buffs system**: New state field `buffs = {xp,gold,spawn,rarity: {until, mult|tier_bonus}}`. Backend defaults + persistence; frontend `buffMult(state,kind)` + `buffRarityTierBonus(state)` applied in `applyMine` (XP & money_pickaxe), `sellQty/sellAll` (gold), spawn loop (interval divisor), and pickRarity flow (rarity tier+N).
   - **NPC Bazaar reworked**: All 7 offers are CONSUMABLE POTIONS priced in gems. Buying a potion stacks/extends the corresponding buff via `applyPotion()`. New `ActiveBuffsBar` HUD chip below skills row shows live remaining minutes per active buff.

@@ -164,6 +164,7 @@ def new_game_state(user_id: str) -> dict:
         "gem_mine_state": {"tray": 0, "last_gen_at": None},
         "daily_streak": dict(DEFAULT_DAILY_STREAK),
         "town": {**DEFAULT_TOWN, "quests": [], "shop": [], "house": {}},
+        "buffs": {k: dict(v) for k, v in DEFAULT_BUFFS.items()},
         "stats": {**DEFAULT_STATS, "rarity_mined": dict(DEFAULT_RARITY_MINED)},
         "achievements": [],
         "last_seen_at": datetime.now(timezone.utc).isoformat(),
