@@ -50,6 +50,13 @@ Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para m
   - `ensureConsent()` + `resetConsentForTesting()` exports in `/app/frontend/src/lib/admob.js`.
   - Auto-fires on game mount BEFORE the first ad request (per Google UMP policy).
   - "GESTIONAR CONSENTIMIENTO DE ANUNCIOS / MANAGE AD CONSENT" button in Settings → Legal.
+- ✅ **(2026-02) Grid performance fix + Buffs/Potions + Tiered Quests + Cosmetic stat bonuses**:
+  - **Performance**: Extracted `GridCell` as a `React.memo` component (lines 66-95 of Game.jsx). Spawn ticks and skill-tick re-renders no longer iterate 225 cells; only the cells whose own `cell` reference changed re-render. Fixes the slowdown after long idle.
+  - **Buffs system**: New state field `buffs = {xp,gold,spawn,rarity: {until, mult|tier_bonus}}`. Backend defaults + persistence; frontend `buffMult(state,kind)` + `buffRarityTierBonus(state)` applied in `applyMine` (XP & money_pickaxe), `sellQty/sellAll` (gold), spawn loop (interval divisor), and pickRarity flow (rarity tier+N).
+  - **NPC Bazaar reworked**: All 7 offers are CONSUMABLE POTIONS priced in gems. Buying a potion stacks/extends the corresponding buff via `applyPotion()`. New `ActiveBuffsBar` HUD chip below skills row shows live remaining minutes per active buff.
+  - **Tiered Quests**: `QUEST_POOL` has 5 tiers (easy/medium/hard/epic/legendary) each gated by min_level (1/7/15/25/40). `pickDailyQuests(userId,date,playerLevel)` picks one from each of the top-3 tiers the player qualifies for. Reward scales with tier (easy → coins 500-2.5K, legendary → 150-200 gems). Quest cards now show a colored tier badge.
+  - **Cosmetic stat bonuses**: `cosmeticBonuses(state)` derives `{xpMult, goldMult, gemExtra}` from OWNED house cosmetics. 9 items: 3 frames (+5/+10/+25 % XP), 3 picks (+5/+15/+25 % gold), 3 backgrounds (+1/+2/+3 gems per pickup). Premium tier (frame_ruby/skin_ruby/skin_diamond/bg_deep/bg_lava) priced in gems (150/200/250/500/600 ♦). Cosmetic XP bonus stacks on top of relics + Super Value + XP potion; gold bonus stacks on top of relics + Pico de Dinero + gold potion; gem_extra adds to gem pickup on the grid.
+  - Tested: backend pytest 6/6 PASS (buffs persistence, daily flow regression, new user defaults). Frontend verified via screenshots: tier badges, potion buy + buff chip, premium gem-priced cosmetics, bonus labels.
 
 ## Architecture
 - Backend: FastAPI + MongoDB.
