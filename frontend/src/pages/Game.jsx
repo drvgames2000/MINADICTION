@@ -1803,8 +1803,8 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor, onBuyGem }) {
             else if (key === "fortune") { curEff = `×${cfg.multiplier(lvl).toFixed(1)}`; nxtEff = maxed ? "—" : `×${cfg.multiplier(lvl + 1).toFixed(1)}`; }
             else if (key === "magic_mine") { curEff = `${(cfg.chance(lvl) * 100).toFixed(0)}%`; nxtEff = maxed ? "—" : `${(cfg.chance(lvl + 1) * 100).toFixed(0)}%`; }
             else if (key === "money_pickaxe") {
-              curEff = lvl === 0 ? "—" : `10% · +${cfg.bonus(lvl)} ◆`;
-              nxtEff = maxed ? "—" : `10% · +${cfg.bonus(lvl + 1)} ◆`;
+              curEff = lvl === 0 ? "—" : `50% · +${cfg.bonus(lvl)} ◆`;
+              nxtEff = maxed ? "—" : `50% · +${cfg.bonus(lvl + 1)} ◆`;
             }
             else if (key === "gem_mine") {
               curEff = lvl === 0 ? "—" : `${cfg.gemsPerHour(lvl)} ♦/h`;

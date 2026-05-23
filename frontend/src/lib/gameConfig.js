@@ -184,12 +184,12 @@ export const SHOP_UPGRADES = {
   // ─── NEW: paid in COINS (same shop tab as upgrades above) ──────────────────
   money_pickaxe: {
     name: "Pico de Dinero",
-    desc: "10% de probabilidad por minado de soltar +nivel monedas extra.",
+    desc: "50% de probabilidad por minado de soltar +nivel monedas extra.",
     icon: "$",
     maxLevel: 20,
     // L1=5000, L2=10000, … L20=100000  (price grows by +5000 each level)
     cost: (lvl) => 5000 * (lvl + 1),
-    chance: () => 0.10,           // fixed 10%
+    chance: () => 0.50,           // fixed 50%
     bonus: (lvl) => lvl,           // L1=+1 coin, L20=+20 coins
   },
   gem_mine: {

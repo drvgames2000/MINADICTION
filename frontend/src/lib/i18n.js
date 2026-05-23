@@ -604,7 +604,7 @@ export const CFG_I18N = {
       spawn_speed:   { name: "Aparición Acelerada", desc: "Aparición de minerales más rápida (-0.01s por nivel)." },
       fortune:       { name: "Fortuna Rara",        desc: "Aumenta la probabilidad de aparición de minerales no-carbón." },
       magic_mine:    { name: "Veta Mágica",         desc: "Probabilidad de mejorar el mineral aparecido al siguiente nivel de rareza." },
-      money_pickaxe: { name: "Pico de Dinero",      desc: "10% de probabilidad por minado de soltar +nivel monedas extra." },
+      money_pickaxe: { name: "Pico de Dinero",      desc: "50% de probabilidad por minado de soltar +nivel monedas extra." },
       gem_mine:      { name: "Mina de Gemas",       desc: "Genera ♦ gemas mientras juegas. Toca aquí para recoger (bandeja máx 10)." },
     },
     extractors: {
@@ -700,7 +700,7 @@ export const CFG_I18N = {
       spawn_speed:   { name: "Spawn Acceleration", desc: "Faster mineral spawning (-0.01s per level)." },
       fortune:       { name: "Rare Fortune",       desc: "Boosts non-coal spawn rates." },
       magic_mine:    { name: "Magic Vein",         desc: "Chance to upgrade spawned mineral to the next tier." },
-      money_pickaxe: { name: "Money Pickaxe",      desc: "10% chance per mine to drop +level extra coins." },
+      money_pickaxe: { name: "Money Pickaxe",      desc: "50% chance per mine to drop +level extra coins." },
       gem_mine:      { name: "Gem Mine",           desc: "Generates ♦ gems while you play. Tap to collect (tray max 10)." },
     },
     extractors: {
