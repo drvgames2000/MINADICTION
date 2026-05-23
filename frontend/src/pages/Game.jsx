@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import * as playBilling from "../lib/playBilling";
 import * as admob from "../lib/admob";
 import { OfflineSummaryModal } from "../components/OfflineSummaryModal";
-import { t as tr, getLocale, setLocale, useLocale, tMineral, tRarity } from "../lib/i18n";
+import { t as tr, getLocale, setLocale, useLocale, tMineral, tRarity, tCfg } from "../lib/i18n";
 import { setSfxVolume, getSfxVolume, setMuted, getMuted } from "../lib/audio";
 import {
   startMusic, stopMusic, isMusicEnabled, setMusicEnabled,
@@ -755,7 +755,7 @@ export default function Game() {
       for (const [k, amt] of Object.entries(cost)) {
         newInv[k] = (newInv[k] || 0) - amt;
       }
-      toast.success(`${cfg.name} → ${tr("common.lv")} ${toLevel}`);
+      toast.success(`${tCfg("relics", rid, "name", cfg.name)} → ${tr("common.lv")} ${toLevel}`);
       return {
         ...prev,
         inventory: newInv,
@@ -790,7 +790,7 @@ export default function Game() {
       if (lvl >= cfg.maxLevel) return prev;
       const cost = cfg.cost(lvl);
       if (prev.coins < cost) { toast.error(tr("shop.need_coins")); return prev; }
-      toast.success(tr("shop.lv_up", { name: cfg.name, lvl: lvl + 1 }));
+      toast.success(tr("shop.lv_up", { name: tCfg("shop", key, "name", cfg.name), lvl: lvl + 1 }));
       return {
         ...prev,
         coins: prev.coins - cost,
@@ -822,7 +822,7 @@ export default function Game() {
       if (lvl >= cfg.maxLevel) return prev;
       const cost = lvl === 0 ? cfg.unlockCost : cfg.nextLevelCost(lvl);
       if ((prev.gems || 0) < cost) { toast.error(tr("skills.not_enough_gems")); return prev; }
-      toast.success(tr("shop.lv_up", { name: cfg.name, lvl: lvl + 1 }));
+      toast.success(tr("shop.lv_up", { name: tCfg("skills", skillId, "name", cfg.name), lvl: lvl + 1 }));
       return {
         ...prev,
         gems: prev.gems - cost,
@@ -843,7 +843,7 @@ export default function Game() {
     t.activeUntil = now + cfg.duration;
     t.readyAt = t.activeUntil + cfg.cooldown;
     setSkillTick((x) => x + 1);
-    toast.success(`${cfg.name} ${getLocale() === "es" ? "activada" : "activated"}!`);
+    toast.success(`${tCfg("skills", skillId, "name", cfg.name)} ${getLocale() === "es" ? "activada" : "activated"}!`);
   };
 
   if (loading) return <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono">{getLocale() === "es" ? "Cargando…" : "Loading…"}</div>;
@@ -1052,11 +1052,14 @@ export default function Game() {
           {/* XP bar */}
           <button
             onClick={() => setInfoPanel({
-              title: "Experience",
+              title: getLocale() === "es" ? "Experiencia" : "Experience",
               rows: [
-                ["Current XP", fmtExact(state.xp)],
-                ...(state.level < MAX_LEVEL ? [["Next Level", fmtExact(xpReqNext)], ["Remaining", fmtExact(xpReqNext - state.xp)]] : [["Status", "MAX LEVEL"]]),
-                ["Level", `${state.level} / ${MAX_LEVEL}`],
+                [getLocale() === "es" ? "XP actual" : "Current XP", fmtExact(state.xp)],
+                ...(state.level < MAX_LEVEL
+                  ? [[getLocale() === "es" ? "Siguiente nivel" : "Next Level", fmtExact(xpReqNext)],
+                     [getLocale() === "es" ? "Restante" : "Remaining", fmtExact(xpReqNext - state.xp)]]
+                  : [[getLocale() === "es" ? "Estado" : "Status", getLocale() === "es" ? "NIVEL MÁX" : "MAX LEVEL"]]),
+                [getLocale() === "es" ? "Nivel" : "Level", `${state.level} / ${MAX_LEVEL}`],
               ],
             })}
             className="flex-1 min-w-0 text-left"
@@ -1359,10 +1362,10 @@ function AchievementsPanel({ state }) {
           return (
             <div key={a.id} className={`border p-2 ${earned ? "border-amber-300/60 bg-amber-300/[0.05]" : "border-white/5 opacity-50"}`}>
               <div className="flex justify-between items-center">
-                <p className={`font-mono text-[11px] uppercase tracking-wider ${earned ? "text-amber-300" : ""}`}>{a.name}</p>
+                <p className={`font-mono text-[11px] uppercase tracking-wider ${earned ? "text-amber-300" : ""}`}>{tCfg("achievements", a.id, "name", a.name)}</p>
                 <span className="font-mono text-[10px]">{earned ? "◆" : "◇"}</span>
               </div>
-              <p className="font-mono text-[10px] text-white/50 mt-0.5">{a.desc}</p>
+              <p className="font-mono text-[10px] text-white/50 mt-0.5">{tCfg("achievements", a.id, "desc", a.desc)}</p>
             </div>
           );
         })}
@@ -1375,7 +1378,7 @@ function LeaderboardPanel({ rows, me }) {
   return (
     <Panel title={tr("panel.top")}>
       <div className="space-y-1" data-testid="leaderboard-panel">
-        {rows.length === 0 && <p className="font-mono text-[11px] text-white/40 text-center py-4">No data yet…</p>}
+        {rows.length === 0 && <p className="font-mono text-[11px] text-white/40 text-center py-4">{getLocale() === "es" ? "Aún sin datos…" : "No data yet…"}</p>}
         {rows.map((r, i) => (
           <div key={i} className={`flex items-center justify-between px-2 py-1.5 border ${r.username === me.username ? "border-amber-300/50 bg-amber-300/5" : "border-white/5"}`}>
             <div className="flex items-center gap-2">
@@ -1383,7 +1386,7 @@ function LeaderboardPanel({ rows, me }) {
               <span className="font-mono text-xs uppercase">{r.username}</span>
             </div>
             <div className="text-right font-mono text-[10px]">
-              <p className="text-amber-100">LV {r.level}</p>
+              <p className="text-amber-100">{tr("common.lv")} {r.level}</p>
               <p className="text-white/50">{fmt(r.xp)} XP</p>
             </div>
           </div>
@@ -1428,11 +1431,11 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-1 min-w-0">
                     <span className="text-amber-300 text-[11px]">{cfg.icon}</span>
-                    <p className="font-mono text-[9.5px] uppercase tracking-wider text-amber-100 truncate">{cfg.name}</p>
+                    <p className="font-mono text-[9.5px] uppercase tracking-wider text-amber-100 truncate">{tCfg("shop", key, "name", cfg.name)}</p>
                   </div>
                   <p className="font-mono text-[8.5px] text-amber-300">{lvl}/{cfg.maxLevel}</p>
                 </div>
-                <p className="font-mono text-[8.5px] text-white/50 leading-snug min-h-[20px]">{cfg.desc}</p>
+                <p className="font-mono text-[8.5px] text-white/50 leading-snug min-h-[20px]">{tCfg("shop", key, "desc", cfg.desc)}</p>
                 <div className="flex justify-between font-mono text-[8.5px]">
                   <span className="text-amber-100">{curEff}</span>
                   <span className="text-amber-300">{nxtEff}</span>
@@ -1508,7 +1511,7 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
 function HitosPanel({ state }) {
   return (
     <Panel title={tr("panel.hitos")}>
-      <p className="font-mono text-[10px] text-white/40 mb-2">Milestone progress per mineral.</p>
+      <p className="font-mono text-[10px] text-white/40 mb-2">{getLocale() === "es" ? "Progreso de hitos por mineral." : "Milestone progress per mineral."}</p>
       <div className="space-y-2" data-testid="hitos-panel">
         {MINERAL_ORDER.map((key) => {
           const m = MINERALS[key];
@@ -1523,9 +1526,9 @@ function HitosPanel({ state }) {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 min-w-0">
                   <MineralIcon mineral={key} size={20} rarity={cur.id} />
-                  <p className="font-mono text-[11px] uppercase tracking-wider text-amber-100">{m.name}</p>
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-amber-100">{tMineral(key)}</p>
                 </div>
-                <p className="font-mono text-[10px]" style={{ color: curColor }}>{cur.name}</p>
+                <p className="font-mono text-[10px]" style={{ color: curColor }}>{tRarity(cur.id)}</p>
               </div>
               <div className="h-1.5 bg-white/10 overflow-hidden">
                 <div
@@ -1536,7 +1539,7 @@ function HitosPanel({ state }) {
               <div className="flex justify-between font-mono text-[9.5px] text-white/50">
                 <span>{fmtExact(prog)}</span>
                 {nxt ? (
-                  <span>Next: <span style={{ color: nxtColor }}>{nxt.name}</span> @ {fmtExact(info.nextThr)}</span>
+                  <span>{getLocale() === "es" ? "Sig" : "Next"}: <span style={{ color: nxtColor }}>{tRarity(nxt.id)}</span> @ {fmtExact(info.nextThr)}</span>
                 ) : (
                   <span className="text-amber-300">{tr("common.maxtier")}</span>
                 )}
@@ -1610,7 +1613,9 @@ function WikiaPanel() {
 function RelicsPanel({ state, onCraft, onTogglePin }) {
   return (
     <Panel title={tr("panel.relics")}>
-      <p className="font-mono text-[10px] text-white/40 mb-3">Forge artefacts from minerals. Permanent passive bonuses. Pin one to reserve its next-level cost from selling.</p>
+      <p className="font-mono text-[10px] text-white/40 mb-3">{getLocale() === "es"
+        ? "Forja artefactos a partir de minerales. Bonus pasivos permanentes. Fija uno para reservar el coste del siguiente nivel y evitar que se venda."
+        : "Forge artefacts from minerals. Permanent passive bonuses. Pin one to reserve its next-level cost from selling."}</p>
       <div className="space-y-3" data-testid="relics-panel">
         {RELIC_KEYS.map((rid) => {
           const cfg = RELICS[rid];
@@ -1626,7 +1631,7 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
           const xpNextMult = 1 + (cfg.effectPerLevel * nextLvl);
           const boostCurPct = cfg.effectPerLevel * lvl * 100;
           const boostNextPct = cfg.effectPerLevel * nextLvl * 100;
-          const targetName = cfg.targetMineral ? MINERALS[cfg.targetMineral].name : null;
+          const targetName = cfg.targetMineral ? tMineral(cfg.targetMineral) : null;
           const pinned = state.pinned_relic === rid;
           const otherPinned = state.pinned_relic && !pinned;
           return (
@@ -1637,10 +1642,10 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                   disabled={otherPinned}
                   title={
                     pinned
-                      ? "Pinned — minerals needed for next level are reserved from selling. Click to unpin."
+                      ? (getLocale() === "es" ? "Fijada — los minerales del próximo nivel quedan reservados. Click para desfijar." : "Pinned — minerals needed for next level are reserved from selling. Click to unpin.")
                       : otherPinned
                         ? "Unpin the other relic first"
-                        : "Pin — reserve next-level cost from selling"
+                        : (getLocale() === "es" ? "Fijar — reservar coste del siguiente nivel" : "Pin — reserve next-level cost from selling")
                   }
                   className={`absolute top-2 right-2 z-10 px-1.5 py-0.5 border font-mono text-[9px] leading-none tracking-widest transition-colors ${
                     pinned
@@ -1651,7 +1656,7 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                   }`}
                   data-testid={`pin-${rid}`}
                 >
-                  {pinned ? "📌 PINNED" : "📌 PIN"}
+                  {pinned ? `📌 ${tr("relics.pinned")}` : `📌 ${tr("relics.pin")}`}
                 </button>
               )}
               <div className="flex gap-3 items-start">
@@ -1659,17 +1664,17 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                   <RelicArt relicId={rid} locked={!unlocked} size={72} />
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5 pr-14">
-                  <p className="font-display font-black text-amber-200 text-sm tracking-wide leading-tight">{cfg.name}</p>
+                  <p className="font-display font-black text-amber-200 text-sm tracking-wide leading-tight">{tCfg("relics", rid, "name", cfg.name)}</p>
                   <p className="font-mono text-[10px] text-amber-300">{unlocked ? `${tr("common.lv")} ${lvl}/${cfg.maxLevel}` : tr("common.locked")}</p>
-                  <p className="font-mono text-[9.5px] text-white/55 leading-snug">{cfg.desc}</p>
+                  <p className="font-mono text-[9.5px] text-white/55 leading-snug">{tCfg("relics", rid, "desc", cfg.desc)}</p>
                   {unlocked && cfg.kind === "sell" && (
-                    <p className="font-mono text-[10px] text-white/70">{targetName} sell ×{curMult.toFixed(2).replace(/\.?0+$/, "")}</p>
+                    <p className="font-mono text-[10px] text-white/70">{targetName} {getLocale() === "es" ? "venta" : "sell"} ×{curMult.toFixed(2).replace(/\.?0+$/, "")}</p>
                   )}
                   {unlocked && cfg.kind === "xp" && (
-                    <p className="font-mono text-[10px] text-white/70">XP gain ×{xpCurMult.toFixed(2).replace(/\.?0+$/, "")}</p>
+                    <p className="font-mono text-[10px] text-white/70">{getLocale() === "es" ? "Ganancia XP" : "XP gain"} ×{xpCurMult.toFixed(2).replace(/\.?0+$/, "")}</p>
                   )}
                   {unlocked && cfg.kind === "spawn_boost" && (
-                    <p className="font-mono text-[10px] text-white/70">Spawn +{boostCurPct.toFixed(0)}% for 1s on heavy metals</p>
+                    <p className="font-mono text-[10px] text-white/70">{getLocale() === "es" ? `Aparición +${boostCurPct.toFixed(0)}% durante 1s en metales pesados` : `Spawn +${boostCurPct.toFixed(0)}% for 1s on heavy metals`}</p>
                   )}
                 </div>
               </div>
@@ -1677,10 +1682,10 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                 <>
                   <div className="border-t border-amber-300/10 pt-2 space-y-1">
                     <p className="font-mono text-[9.5px] text-amber-300/70 tracking-widest">
-                      {unlocked ? `→ LV ${nextLvl}` : `→ UNLOCK (LV 1)`} · {cfg.kind === "xp"
+                      {unlocked ? `→ ${tr("common.lv")} ${nextLvl}` : `→ ${getLocale() === "es" ? "DESBLOQUEAR" : "UNLOCK"} (${tr("common.lv")} 1)`} · {cfg.kind === "xp"
                         ? `XP ×${xpNextMult.toFixed(2).replace(/\.?0+$/, "")}`
                         : cfg.kind === "spawn_boost"
-                          ? `Spawn +${boostNextPct.toFixed(0)}% / 1s`
+                          ? (getLocale() === "es" ? `Aparición +${boostNextPct.toFixed(0)}% / 1s` : `Spawn +${boostNextPct.toFixed(0)}% / 1s`)
                           : `${targetName} ×${nextMult.toFixed(2).replace(/\.?0+$/, "")}`
                       }
                     </p>
@@ -1704,7 +1709,7 @@ function RelicsPanel({ state, onCraft, onTogglePin }) {
                     className="w-full py-1.5 border border-amber-300/60 bg-amber-300/15 hover:bg-amber-300 hover:text-black disabled:opacity-30 disabled:hover:bg-amber-300/15 disabled:hover:text-white font-mono text-[10px] tracking-widest"
                     data-testid={`craft-${rid}`}
                   >
-                    {unlocked ? `UPGRADE` : `FORGE`}
+                    {unlocked ? tr("relics.upgrade") : tr("relics.forge")}
                   </button>
                 </>
               )}
@@ -1776,7 +1781,7 @@ function SkillsPanel({ state, onBuy }) {
   return (
     <Panel title={tr("panel.skills")}>
       <p className="font-mono text-[10px] text-white/40 mb-2">
-        Active abilities. Unlock & upgrade with ♦ gems. Borders: <span className="text-cyan-300">normal</span> / <span className="text-fuchsia-300">epic</span>.
+        {tr("skills.hint").replace(/<[^>]+>/g, "")}
       </p>
       <div className="grid grid-cols-1 gap-2" data-testid="skills-panel">
         {SKILL_KEYS.map((sid) => {
@@ -1798,20 +1803,21 @@ function SkillsPanel({ state, onBuy }) {
           }
           const durSec = Math.round(cfg.duration / 1000);
           const cdMin = (cfg.cooldown / 60000).toFixed(1).replace(/\.0$/, "");
+          const es = getLocale() === "es";
           return (
             <div key={sid} className={`border-2 ${borderCls} bg-black/40 p-2 space-y-1`} data-testid={`skill-${sid}`}>
               <div className="flex items-center justify-between">
-                <p className={`font-display text-[12px] font-black tracking-wide ${accentCls}`}>{cfg.name}{isEpic && " ★"}</p>
-                <p className="font-mono text-[9.5px] text-amber-300">LV {lvl}/{cfg.maxLevel}</p>
+                <p className={`font-display text-[12px] font-black tracking-wide ${accentCls}`}>{tCfg("skills", sid, "name", cfg.name)}{isEpic && " ★"}</p>
+                <p className="font-mono text-[9.5px] text-amber-300">{tr("common.lv")} {lvl}/{cfg.maxLevel}</p>
               </div>
-              <p className="font-mono text-[9px] text-white/55 leading-snug">{cfg.desc}</p>
+              <p className="font-mono text-[9px] text-white/55 leading-snug">{tCfg("skills", sid, "desc", cfg.desc)}</p>
               <div className="flex justify-between font-mono text-[9px] text-white/45">
-                <span>Now <span className={accentCls}>{nowEff}</span></span>
-                <span>Next <span className={accentCls}>{nextEff}</span></span>
+                <span>{es ? "Ahora" : "Now"} <span className={accentCls}>{nowEff}</span></span>
+                <span>{es ? "Siguiente" : "Next"} <span className={accentCls}>{nextEff}</span></span>
               </div>
               <div className="flex justify-between font-mono text-[8.5px] text-white/35">
-                <span>Dur: {durSec}s</span>
-                <span>CD: {cdMin}m</span>
+                <span>{es ? "Dur" : "Dur"}: {durSec}s</span>
+                <span>{es ? "Recarga" : "CD"}: {cdMin}m</span>
               </div>
               <button
                 onClick={() => onBuy(sid)}
@@ -1871,7 +1877,7 @@ function SkillsActionBar({ state, onActivate, timers }) {
             )}
             <div className="relative flex flex-col items-center leading-none">
               <span className={`font-mono text-[9px] font-black tracking-wider ${accentCls}`}>
-                {cfg.name.split(" ")[0].toUpperCase()}{isEpic ? "★" : ""}
+                {tCfg("skills", sid, "name", cfg.name).split(" ")[0].toUpperCase()}{isEpic ? "★" : ""}
               </span>
               <span className="font-mono text-[8px] text-white/60 mt-0.5">
                 {lvl === 0 ? tr("common.locked") : isActive ? `${fmtTime(secsLeft)}` : isCd ? `CD ${fmtTime(secsLeft)}` : `${tr("common.lv")} ${lvl} • ${tr("skills.ready")}`}
@@ -1955,7 +1961,7 @@ function GemStorePanel() {
           product_id: evt.productId,
           purchase_token: evt.purchaseToken,
         });
-        toast.success(`Purchase complete! +${data.gems_credited} ♦`);
+        toast.success(tr("store.purchase_ok", { n: data.gems_credited }));
         // Acknowledge to Google Play so the user isn't refunded after 3 days.
         await playBilling.acknowledge(evt.purchaseToken);
         // Refresh state so the new gem balance is reflected.
@@ -1971,7 +1977,7 @@ function GemStorePanel() {
       }
     });
     const removeErr = playBilling.onPurchaseError((evt) => {
-      if (evt.responseCode !== 1 /* USER_CANCELED */) toast.error("Play Store error");
+      if (evt.responseCode !== 1 /* USER_CANCELED */) toast.error(getLocale() === "es" ? "Error de Play Store" : "Play Store error");
       setBusy(null);
     });
     return () => { try { removeOk(); removeErr(); } catch (_) {} };
@@ -1979,14 +1985,14 @@ function GemStorePanel() {
 
   const buy = async (productId) => {
     if (!native) {
-      toast.error("Open the Android app to purchase gems");
+      toast.error(tr("store.web_only"));
       return;
     }
-    if (!billingReady) { toast.error("Billing service not ready"); return; }
+    if (!billingReady) { toast.error(getLocale() === "es" ? "Servicio de facturación no disponible" : "Billing service not ready"); return; }
     setBusy(productId);
     const r = await playBilling.purchase(productId);
     if (!r.launched) {
-      toast.error("Could not start purchase");
+      toast.error(getLocale() === "es" ? "No se pudo iniciar la compra" : "Could not start purchase");
       setBusy(null);
     }
   };
@@ -1994,30 +2000,30 @@ function GemStorePanel() {
   return (
     <Panel title={tr("panel.gem_store")}>
       <p className="font-mono text-[10px] text-white/40 mb-2">
-        Buy ♦ gems via Google Play. {native ? "Tap a pack to open the Play Store sheet." : "Open the Android app to purchase."}
+        {native ? tr("store.hint_native") : tr("store.hint_web")}
       </p>
       <div className="grid grid-cols-2 gap-1.5" data-testid="gem-store-panel">
         {products.map((p) => (
           <div key={p.id} className="border-2 border-cyan-400/50 bg-black/40 p-1.5 space-y-1" data-testid={`pack-${p.id}`}>
             <div className="flex items-center justify-between">
-              <p className="font-display text-[10.5px] font-black text-cyan-200 tracking-wide truncate">{p.label}</p>
+              <p className="font-display text-[10.5px] font-black text-cyan-200 tracking-wide truncate">{tCfg("packs", p.id, "name", p.label)}</p>
               <span className="text-cyan-300 text-sm">♦</span>
             </div>
             <p className="font-display text-base font-black text-cyan-100 leading-none">{p.gems.toLocaleString()}</p>
-            <p className="font-mono text-[9px] text-white/40">gems</p>
+            <p className="font-mono text-[9px] text-white/40">{tr("store.gems_label")}</p>
             <button
               onClick={() => buy(p.id)}
               disabled={busy !== null || !native}
               className="w-full py-1 border border-cyan-400 bg-cyan-400/15 hover:bg-cyan-400 hover:text-black disabled:opacity-30 font-mono text-[10px] tracking-widest text-cyan-100"
               data-testid={`buy-${p.id}`}
             >
-              {busy === p.id ? "..." : native ? (p.price || "BUY") : "ANDROID ONLY"}
+              {busy === p.id ? "..." : native ? (p.price || tr("shop.buy")) : (getLocale() === "es" ? "SOLO ANDROID" : "ANDROID ONLY")}
             </button>
           </div>
         ))}
       </div>
       <p className="font-mono text-[8px] text-white/30 mt-2 leading-snug">
-        Powered by Google Play Billing v8. Purchases are verified server-side with the Play Developer API. Gems are credited automatically.
+        {tr("store.footer")}
       </p>
     </Panel>
   );

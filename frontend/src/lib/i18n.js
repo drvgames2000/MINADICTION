@@ -463,6 +463,102 @@ export const RARITY_NAMES = {
   },
 };
 
+// ──────────────────────────────────────────────────────────────────────────
+// Localized names + descriptions for static config entries
+// (RELICS, SHOP_UPGRADES, SKILLS, ACHIEVEMENTS, GEM_PACKS).
+// Looked up via `tCfg(category, id, field)`.
+// ──────────────────────────────────────────────────────────────────────────
+export const CFG_I18N = {
+  es: {
+    relics: {
+      super_coal_pickaxe: { name: "Pico Súper del Carbón", desc: "Herramienta de minero impregnada de carbón. Multiplica el precio de venta del carbón ×1.5 por nivel (multiplicativo)." },
+      copper_gear:        { name: "Engranaje de Cobre",     desc: "Un intrincado piñón de cobre. Multiplica el precio de venta del cobre ×1.5 por nivel (multiplicativo)." },
+      knowledge_helmet:   { name: "Casco del Conocimiento", desc: "Casco resplandeciente de minero. Multiplica la XP obtenida al minar (+0.1 por nivel, ×2 al Nv 10)." },
+      gran_veta:          { name: "Gran Veta",              desc: "Veta de mineral rica. Minar a mano hierro, plata, oro o platino activa un boost de aparición del 4% por nivel durante 1 segundo (ventana única, se refresca con cada activación)." },
+    },
+    shop: {
+      spawn_speed: { name: "Aparición Acelerada", desc: "Aparición de minerales más rápida (-0.01s por nivel)." },
+      fortune:     { name: "Fortuna Rara",        desc: "Aumenta la probabilidad de aparición de minerales no-carbón." },
+      magic_mine:  { name: "Veta Mágica",         desc: "Probabilidad de mejorar el mineral aparecido al siguiente nivel de rareza." },
+    },
+    skills: {
+      hitomania:    { name: "Hitomanía",    desc: "Las celdas que aparecen suben un nivel de rareza (hasta tu rareza desbloqueada) con +10% de probabilidad por nivel. Dura 30s; recarga de 9m30s." },
+      prisa_minera: { name: "Prisa Minera", desc: "Velocidad de aparición de minerales +10% por nivel. Dura 1 minuto; recarga de 9 minutos." },
+      super_value:  { name: "Super Value",  desc: "El minado manual da ×(1+nivel) XP y progreso de hitos durante 1 minuto. Habilidad épica." },
+    },
+    achievements: {
+      first_mine:      { name: "Primer Golpe",         desc: "Mina tu primer mineral." },
+      miner_100:       { name: "Aprendiz",             desc: "Mina 100 minerales." },
+      miner_1k:        { name: "Minero Veterano",      desc: "Mina 1.000 minerales." },
+      miner_10k:       { name: "Triturador de Montañas", desc: "Mina 10.000 minerales." },
+      lvl_5:           { name: "Buscador de Oro",      desc: "Alcanza el nivel 5." },
+      lvl_10:          { name: "Señor del Mitrilo",    desc: "Alcanza el nivel 10." },
+      lvl_20:          { name: "Veterano de las Profundidades", desc: "Alcanza el nivel 20." },
+      rich_10k:        { name: "Calderilla",           desc: "Gana 10.000 monedas." },
+      rich_1m:         { name: "Magnate de las Monedas", desc: "Gana 1.000.000 monedas." },
+      first_uncommon:  { name: "Un Toque de Color",    desc: "Mina tu primer poco común." },
+      first_rare:      { name: "Tesoro Oculto",        desc: "Mina tu primer raro." },
+      first_epic:      { name: "Hallazgo Épico",       desc: "Mina tu primer épico." },
+      first_legendary: { name: "Nacido Leyenda",       desc: "Mina tu primer legendario." },
+      first_mythic:    { name: "Mito Hecho Realidad",  desc: "Mina tu primer mítico." },
+      first_heroic:    { name: "Viaje del Héroe",      desc: "Mina tu primer heroico." },
+      first_divine:    { name: "Tocado por los Dioses", desc: "Mina tu primer divino." },
+      first_ultimate:  { name: "Más Allá de la Realidad", desc: "Mina tu primer definitivo." },
+      automine:        { name: "Mecanizado",           desc: "Desbloquea el auto-minado (100K XP)." },
+    },
+    packs: {
+      gems_starter: { name: "Pack Inicial" },
+      gems_miner:   { name: "Pack Minero" },
+      gems_tycoon:  { name: "Pack Magnate" },
+      gems_magnate: { name: "Pack Megamagnate" },
+    },
+  },
+  en: {
+    relics: {
+      super_coal_pickaxe: { name: "Super Coal Pickaxe", desc: "A coal-laced miner's tool. Boosts coal sell price ×1.5 per level (multiplicative)." },
+      copper_gear:        { name: "Copper Gear",        desc: "An intricate copper cog. Boosts copper sell price ×1.5 per level (multiplicative)." },
+      knowledge_helmet:   { name: "Helmet of Knowledge", desc: "A radiant miner's helm. Multiplies XP gained from mining (+0.1 per level, ×2 at LV 10)." },
+      gran_veta:          { name: "Gran Veta",          desc: "A rich ore vein. Hand-mining iron, silver, gold or platinum triggers a 1-second spawn-rate boost of 4% per level (single window, refreshes on every trigger)." },
+    },
+    shop: {
+      spawn_speed: { name: "Spawn Acceleration", desc: "Faster mineral spawning (-0.01s per level)." },
+      fortune:     { name: "Rare Fortune",       desc: "Boosts non-coal spawn rates." },
+      magic_mine:  { name: "Magic Vein",         desc: "Chance to upgrade spawned mineral to the next tier." },
+    },
+    skills: {
+      hitomania:    { name: "Hitomanía",    desc: "Spawned cells are upgraded one rarity tier (toward your unlocked milestones) with +10% chance per level. Lasts 30s; 9m30s cooldown." },
+      prisa_minera: { name: "Prisa Minera", desc: "Mineral spawn rate +10% per level. Lasts 1 minute; 9-minute cooldown." },
+      super_value:  { name: "Super Value",  desc: "Manual mining gives ×(1+level) XP and milestone progress for 1 minute. Epic skill." },
+    },
+    achievements: {
+      first_mine:      { name: "First Strike",      desc: "Mine your first mineral" },
+      miner_100:       { name: "Apprentice",        desc: "Mine 100 minerals" },
+      miner_1k:        { name: "Seasoned Miner",    desc: "Mine 1,000 minerals" },
+      miner_10k:       { name: "Mountain Crusher",  desc: "Mine 10,000 minerals" },
+      lvl_5:           { name: "Goldseeker",        desc: "Reach player level 5" },
+      lvl_10:          { name: "Mythril Lord",      desc: "Reach player level 10" },
+      lvl_20:          { name: "Deep Veteran",      desc: "Reach player level 20" },
+      rich_10k:        { name: "Pocket Change",     desc: "Earn 10,000 coins" },
+      rich_1m:         { name: "Coin Tycoon",       desc: "Earn 1,000,000 coins" },
+      first_uncommon:  { name: "A Splash of Color", desc: "Mine your first uncommon" },
+      first_rare:      { name: "Hidden Treasure",   desc: "Mine your first rare" },
+      first_epic:      { name: "Epic Find",         desc: "Mine your first epic" },
+      first_legendary: { name: "Legend Born",       desc: "Mine your first legendary" },
+      first_mythic:    { name: "Myth Made Real",    desc: "Mine your first mythic" },
+      first_heroic:    { name: "Hero's Journey",    desc: "Mine your first heroic" },
+      first_divine:    { name: "Touched by Gods",   desc: "Mine your first divine" },
+      first_ultimate:  { name: "Beyond Reality",    desc: "Mine your first ultimate" },
+      automine:        { name: "Mechanized",        desc: "Unlock auto-mining (100K XP)" },
+    },
+    packs: {
+      gems_starter: { name: "Starter Pack" },
+      gems_miner:   { name: "Miner Pack" },
+      gems_tycoon:  { name: "Tycoon Pack" },
+      gems_magnate: { name: "Magnate Pack" },
+    },
+  },
+};
+
 let _locale = localStorage.getItem(STORAGE_KEY) || (navigator.language?.startsWith("es") ? "es" : "en");
 
 export function getLocale() { return _locale; }
@@ -488,6 +584,16 @@ export function tMineral(key) {
 // Translate a rarity key → localized name.
 export function tRarity(key) {
   return (RARITY_NAMES[_locale] && RARITY_NAMES[_locale][key]) || key;
+}
+
+// Localized config lookup. Usage:
+//   tCfg("relics", "relic_super_coal_pickaxe", "name")
+//   tCfg("skills", "hitomania", "desc")
+// Falls back through current locale → en → the raw fallback string (or "").
+export function tCfg(category, id, field, fallback = "") {
+  const here = CFG_I18N[_locale]?.[category]?.[id];
+  const there = CFG_I18N.en[category]?.[id];
+  return (here?.[field]) ?? (there?.[field]) ?? fallback;
 }
 
 export function useLocale() {
