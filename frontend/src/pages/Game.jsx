@@ -1551,7 +1551,7 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1 min-w-0">
                       <MineralIcon mineral={mk} size={12} />
-                      <p className="font-mono text-[9.5px] uppercase tracking-wider text-amber-100 truncate">{cfg.name}</p>
+                      <p className="font-mono text-[9.5px] uppercase tracking-wider text-amber-100 truncate">{tCfg("extractors", mk, "name", cfg.name)}</p>
                     </div>
                     <p className="font-mono text-[8.5px] text-amber-300">{tr("common.lv")} {lvl}</p>
                   </div>

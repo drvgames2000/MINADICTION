@@ -3,15 +3,15 @@
 **Última actualización: 13 de febrero de 2026**
 **Versión: 1.0**
 
-> ⚠️ Antes de publicar: sustituye los marcadores `[NOMBRE_DEL_DESARROLLADOR]`, `[TU_EMAIL_DE_CONTACTO]`, `[PAÍS]` y `[URL_PÚBLICA_DE_ESTA_POLÍTICA]` por tus datos reales. Google Play exige que esta URL sea pública (sin login) y esté enlazada en la ficha de la app y dentro del juego.
+> ℹ️ Nota técnica: Antes de publicar en producción, asegúrate de que `[URL_PÚBLICA_DE_ESTA_POLÍTICA]` esté sustituida por la URL pública definitiva donde alojarás este documento (Google Play exige que sea accesible sin login y esté enlazada en la ficha de la app y dentro del juego).
 
 ---
 
 ## 1. Quiénes somos
 
-MINADICTION ("el Juego", "nosotros") es un videojuego móvil 2D de minería desarrollado y publicado por **[NOMBRE_DEL_DESARROLLADOR]** ("el Desarrollador"), con sede en **[PAÍS]**. Esta política explica qué datos recopilamos, por qué los recopilamos, con quién los compartimos y qué derechos tienes.
+MINADICTION ("el Juego", "nosotros") es un videojuego móvil 2D de minería desarrollado y publicado por **Dimitri Rico Vitoria** ("el Desarrollador"), con sede en **España**. Esta política explica qué datos recopilamos, por qué los recopilamos, con quién los compartimos y qué derechos tienes.
 
-Si tienes cualquier duda, escríbenos a **[TU_EMAIL_DE_CONTACTO]**.
+Si tienes cualquier duda, escríbenos a **drvgames2000@gmail.com**.
 
 ---
 
@@ -122,7 +122,7 @@ Si resides en la UE/EEE, Reino Unido, Suiza, California (CCPA/CPRA) o cualquier 
 - **Retirar el consentimiento** de personalización de anuncios en cualquier momento.
 - **Presentar una reclamación** ante la autoridad de protección de datos de tu país (en España, la AEPD: <https://www.aepd.es>).
 
-Para ejercer cualquiera de estos derechos, escribe a **[TU_EMAIL_DE_CONTACTO]** desde el correo de tu cuenta. Responderemos en un plazo máximo de **30 días**.
+Para ejercer cualquiera de estos derechos, escribe a **drvgames2000@gmail.com** desde el correo de tu cuenta. Responderemos en un plazo máximo de **30 días**.
 
 ---
 
@@ -170,9 +170,9 @@ El historial de versiones públicas estará disponible en **[URL_PÚBLICA_DE_EST
 
 ## 14. Contacto
 
-**[NOMBRE_DEL_DESARROLLADOR]**
-Correo: **[TU_EMAIL_DE_CONTACTO]**
-País: **[PAÍS]**
+**Dimitri Rico Vitoria**
+Correo: **drvgames2000@gmail.com**
+País: **España**
 
 ---
 
@@ -183,12 +183,12 @@ País: **[PAÍS]**
 **Last updated: February 13, 2026**
 **Version: 1.0**
 
-> ⚠️ Before publishing: replace `[DEVELOPER_NAME]`, `[YOUR_CONTACT_EMAIL]`, `[COUNTRY]` and `[PUBLIC_URL_OF_THIS_POLICY]` with your real information. Google Play requires this URL to be public (no login) and linked from both the store listing and inside the app.
+> ℹ️ Technical note: Before going live, make sure `[PUBLIC_URL_OF_THIS_POLICY]` is replaced with the final public URL where this document is hosted (Google Play requires it to be reachable without login and linked from both the store listing and inside the app).
 
 ## 1. Who we are
-MINADICTION (the "Game", "we") is a 2D mobile mining game developed and published by **[DEVELOPER_NAME]** (the "Developer"), based in **[COUNTRY]**. This policy explains what data we collect, why, who we share it with and what rights you have.
+MINADICTION (the "Game", "we") is a 2D mobile mining game developed and published by **Dimitri Rico Vitoria** (the "Developer"), based in **Spain**. This policy explains what data we collect, why, who we share it with and what rights you have.
 
-For any question, contact us at **[YOUR_CONTACT_EMAIL]**.
+For any question, contact us at **drvgames2000@gmail.com**.
 
 ## 2. Data we collect
 
@@ -236,12 +236,12 @@ Our servers and Google's servers may be located outside the EEA. When this happe
 - Technical logs: up to **90 days**.
 
 ## 9. Your rights
-EU/UK/Switzerland/California residents (and equivalent jurisdictions) have the right to access, rectify, erase, restrict, object, portability, and to withdraw consent for personalized ads at any time. To exercise any of these rights, email **[YOUR_CONTACT_EMAIL]** from your account address. We respond within **30 days**.
+EU/UK/Switzerland/California residents (and equivalent jurisdictions) have the right to access, rectify, erase, restrict, object, portability, and to withdraw consent for personalized ads at any time. To exercise any of these rights, email **drvgames2000@gmail.com** from your account address. We respond within **30 days**.
 
 You may also file a complaint with your local data-protection authority.
 
 ## 10. Children
-MINADICTION is **not directed to children under 13** (16 in EU countries that set that age under GDPR). We do not knowingly collect data from minors. If we learn that we have, we will delete it without delay. Parents/guardians can contact us at **[YOUR_CONTACT_EMAIL]**.
+MINADICTION is **not directed to children under 13** (16 in EU countries that set that age under GDPR). We do not knowingly collect data from minors. If we learn that we have, we will delete it without delay. Parents/guardians can contact us at **drvgames2000@gmail.com**.
 
 ## 11. Security
 bcrypt-hashed passwords, TLS in transit, JWT auth (30-day expiry), server-side IAP verification, restricted DB access. No system is 100% secure; in the event of a data breach affecting your data we will notify you within **72 hours** of detection, as required by GDPR.
@@ -253,6 +253,6 @@ We store on-device: JWT session token, language and volume preferences, next-fre
 We may update this policy when we add features or change providers. For **material** changes we will notify you inside the game and update the "Last updated" date.
 
 ## 14. Contact
-**[DEVELOPER_NAME]**
-Email: **[YOUR_CONTACT_EMAIL]**
-Country: **[COUNTRY]**
+**Dimitri Rico Vitoria**
+Email: **drvgames2000@gmail.com**
+Country: **Spain**

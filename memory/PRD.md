@@ -24,6 +24,11 @@ Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para m
   - Top-level `useLocale()` in `Game` component forces full re-render on language switch.
   - All Panel titles, tab labels, toasts, error messages, Wikia, Stats, Sell, Shop and Auto-mine panels now resolve via `tr()` / `tMineral()` / `tRarity()`.
   - Verified live: clicking Settings → Español flips the whole UI to Spanish without page reload.
+- ✅ **(2026-02) i18n completed for Relics, Gem Packs, Shop coin upgrades & Extractors**:
+  - CFG_I18N now covers `money_pickaxe` and `gem_mine` shop upgrades (name + desc) in EN and ES.
+  - New `extractors` CFG_I18N category for all 12 mineral extractors (Coal/Copper/Iron/Silver/Gold/Platinum/Ruby/Emerald/Diamond/Mythril/Alexandrite/Black Opal). Game.jsx now resolves via `tCfg("extractors", mk, "name", cfg.name)`.
+  - Relics (`super_coal_pickaxe`, `copper_gear`, `knowledge_helmet`, `gran_veta`) and Gem packs (`gems_starter`, `gems_miner`, `gems_tycoon`, `gems_magnate`) already aligned with backend IDs — verified end-to-end with screenshots in both locales.
+- ✅ **(2026-02) Privacy Policy finalized** with developer data (Dimitri Rico Vitoria, drvgames2000@gmail.com, España) — bilingual ES/EN file at `/app/PRIVACY_POLICY.md`, served at `/privacy` route.
 
 ## Architecture
 - Backend: FastAPI + MongoDB.
