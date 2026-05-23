@@ -1,0 +1,41 @@
+{
+  "summary": "E2E tested daily login streak (modal + claim) + gem upgrades subtab + PUEBLO/TOWN tab with 3 subtabs on https://mineral-tycoon.preview.emergentagent.com. Backend pytest 6/6 PASS (daily/status shape, first claim credits +5 gems & sets streak=1, second claim 409, gems persisted in /api/game/state, new_game_state has daily_streak+town defaults, PUT /api/game/state persists daily_streak+town). Frontend: DailyStreakModal rendered after login with title 'RACHA DIARIA', all 7 day cards visible (day1..day6 + day7 bonus), claim btn 'RECOGER HOY (+5 ♦)' worked → toast '¡Día 1 reclamado! +5 ♦' shown, HUD gems went 26→31, modal closed, status.claimed_today=true. Shop sub-tabs MEJORAS / EXTRACTORES / MEJORAS ♦ all render; gem-upgrades subtab shows spawn_gem (EL TIEMPO ES MINERAL) + money_gem (ME GUSTA EL DINERO) with '50 ♦' buy buttons. tab-town visible in top nav; level=7 user bypasses 'town-locked' and sees town-subtabs; Misiones shows 3 quest claim buttons with progress bars, Tienda shows 4 NPC offers with rotation countdown (Rota en 0h 22m), Casa shows 9 house cosmetics (3x3 grid of marcos + pico dorado).",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DailyStreakModal vs OfflineGainsModal", "issue": "When user has BOTH offline gains AND an unclaimed daily reward, the offline-gains modal renders ON TOP of the daily-streak modal (both fixed inset-0 z-50). The daily modal stays mounted underneath but the claim button is intercepted by the offline modal. Solution: render daily modal only after offline modal is dismissed, or sequence them.", "selector": "[data-testid='daily-streak-modal'] vs offline gains modal", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "EN locale", "issues": [
+        "tab-town label remained 'Pueblo' (Spanish) when locale=en — i18n key tab.town likely falls back to Spanish in English locale, OR the EN translation IS literally 'Town' but Game.jsx is rendering icon+labelKey returning the Spanish value due to a stale closure / missing re-render after localStorage flip+reload. Verified via repeated reload.",
+        "shop-sub-gems label remained 'MEJORAS ♦' (Spanish) when locale=en — same i18n EN fallback issue; expected 'UPGRADES ♦'."
+      ]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_daily_streak_town.py",
+    "/app/test_reports/pytest/daily_streak_results.xml"
+  ],
+  "action_items": [
+    "FIX (HIGH): Offline-gains modal overlays daily-streak modal — only render DailyStreakModal once offline modal has been dismissed (or gate via state showOffline → showDaily).",
+    "FIX (MED): English (en) locale renders 'Pueblo' for tab-town and 'MEJORAS ♦' for shop-sub-gems. Check /app/frontend/src/lib/i18n.js — verify tab.town and shop.gem_upgrades have an EN entry distinct from ES.",
+    "Optional: HUD welcome-toast continues to overlay top nav row (carry-over from iter 8)."
+  ],
+  "critical_code_review_comments": [
+    "Game.jsx (~2400 lines) still exceeds 700-line guideline. Daily modal trigger, town sub-tab routing, and shop gem-upgrade rendering should be extracted to dedicated components/hooks.",
+    "DEFAULT_TOWN dict re-used via dict(DEFAULT_TOWN) in new_game_state would share nested lists/dicts unless deep-copied — code uses {**DEFAULT_TOWN, 'quests': [], 'shop': [], 'house': {}} which is correct, good defensive copy.",
+    "/api/daily/claim is correct (atomic $inc gems + $set daily_streak); 409 on same-UTC-day claim verified. Cycle scaling (day 7: 200/300/500/1000 by cycle) is hard-coded — consider config table.",
+    "PUT /api/game/state accepts arbitrary dicts for town/daily_streak without Pydantic sub-validation — fine for now but malformed clients can poison persisted state. Consider TypedDict/BaseModel for safer schema enforcement."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_daily_streak_town.py"
+  ],
+  "success_rate": { "backend": "100% (6/6 pytest)", "frontend": "~90% — daily streak claim flow + shop gem-upgrades subtab + Pueblo Misiones/Tienda/Casa all working in ES; EN i18n incomplete for tab-town & shop-sub-gems labels; offline+daily modal stacking bug" },
+  "test_credentials": "miner@test.com / miner123 (level 7, can access pueblo). Fresh TEST_daily_<uuid>@example.com auto-registered for backend tests.",
+  "seed_data_creation": "Backend pytest auto-registers a fresh TEST_daily_* user each module-run. Frontend: ran a python script to reset miner's daily_streak doc to current_streak=0,last_claim_date=None,cycle_count=0 before re-testing the claim flow.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file /app/backend/tests/test_daily_streak_town.py covers /api/daily/status, /api/daily/claim (200+409+gem credit), new_game_state defaults (daily_streak+town), and PUT /api/game/state persistence of new fields. To re-run frontend claim flow, first reset DB: python3 -c 'import asyncio,os;from motor.motor_asyncio import AsyncIOMotorClient;from dotenv import load_dotenv;load_dotenv(\"/app/backend/.env\");async def m():c=AsyncIOMotorClient(os.environ[\"MONGO_URL\"]);db=c[os.environ[\"DB_NAME\"]];u=await db.users.find_one({\"email\":\"miner@test.com\"});await db.game_states.update_one({\"user_id\":u[\"id\"]},{\"$set\":{\"daily_streak\":{\"current_streak\":0,\"last_claim_date\":None,\"cycle_count\":0}}});asyncio.run(m())'. IMPORTANT: the SHOP tab is data-testid=tab-shop (NOT tab-store — tab-store is the GooglePlay gem-packs purchase screen). Login may trigger BOTH offline-gains modal (button 'RECOGER Y CONTINUAR' in es, 'COLLECT & CONTINUE' in en) AND daily-streak modal — must dismiss offline first. To switch locale: page.add_init_script then localStorage.setItem('minadiction_locale','es'|'en'); requires page.reload().",
+  "rca of the issue": "Daily streak feature & town panel: All backend logic correct and frontend renders & integrates correctly in Spanish. Two issues found: (1) MODAL STACKING — DailyStreakModal and OfflineGainsModal can both be open=true simultaneously after login (Game.jsx 195-225 fires daily/status fetch independently of offline modal); since both use fixed inset-0 z-50 the later-mounted one wins z-order. Need to gate `showDailyModal` on `!showOfflineModal`. (2) EN I18N MISSING — tab.town label key & shop.gem_upgrades key in /app/frontend/src/lib/i18n.js likely only have ES entries or EN string accidentally still says Spanish — verify EN dictionary has 'Town' and 'Upgrades ♦' (or similar)."
+}

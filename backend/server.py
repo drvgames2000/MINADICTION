@@ -108,6 +108,14 @@ DEFAULT_HAND_MINE_COUNT = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_SKILLS = {"hitomania": 0, "prisa_minera": 0, "super_value": 0}
 DEFAULT_GEM_UPGRADES = {"spawn_gem": 0, "money_gem": 0}
 DEFAULT_UPGRADES = {"spawn_speed": 0, "fortune": 0, "magic_mine": 0}
+DEFAULT_DAILY_STREAK = {"current_streak": 0, "last_claim_date": None, "cycle_count": 0}
+DEFAULT_TOWN = {
+    "quests": [],          # list of { id, goal_type, goal, snapshot, reward_kind, reward, claimed }
+    "quests_date": None,   # YYYY-MM-DD of last quest assignment
+    "shop": [],            # list of 4 { id, kind, payload, price_kind, price, bought }
+    "shop_expires_at": None,
+    "house": {},           # { cosmetic_id: True }
+}
 DEFAULT_STATS = {
     "total_mined": 0,
     "total_xp_earned": 0,
@@ -134,6 +142,8 @@ def new_game_state(user_id: str) -> dict:
         "skills": dict(DEFAULT_SKILLS),
         "gem_upgrades": dict(DEFAULT_GEM_UPGRADES),
         "gem_mine_state": {"tray": 0, "last_gen_at": None},
+        "daily_streak": dict(DEFAULT_DAILY_STREAK),
+        "town": {**DEFAULT_TOWN, "quests": [], "shop": [], "house": {}},
         "stats": {**DEFAULT_STATS, "rarity_mined": dict(DEFAULT_RARITY_MINED)},
         "achievements": [],
         "last_seen_at": datetime.now(timezone.utc).isoformat(),
@@ -243,6 +253,8 @@ class GameStateIn(BaseModel):
     skills: Dict[str, int] = {}
     gem_upgrades: Dict[str, int] = {}
     gem_mine_state: dict = {}  # { tray: int, last_gen_at: iso }
+    daily_streak: dict = {}
+    town: dict = {}
 
 # ----------------- Auth Routes -----------------
 @api_router.post("/auth/register", response_model=AuthResp)
@@ -520,6 +532,102 @@ async def ad_reward_claim(user: dict = Depends(get_current_user)):
         upsert=True,
     )
     return {"ok": True, "gems_credited": AD_REWARD_GEMS, "next_ready_at": next_ready}
+
+# ============================================================================
+# DAILY LOGIN STREAK — Player can claim +♦ once per UTC day. Streak progresses
+# day 1→7 within a "cycle", then resets to day 1 but with cycle_count++ so
+# day 7 rewards scale per cycle. Missing a day breaks the streak (back to 0).
+# ============================================================================
+# Reward per streak day (♦ gems). Day 7 is a "bonus" tier whose value scales
+# by cycle_count. Players cannot claim twice in the same UTC day.
+DAILY_REWARDS = [5, 10, 20, 30, 50, 75]          # days 1..6
+DAILY_DAY7_BY_CYCLE = [200, 300, 500, 1000]      # cycle 1, 2, 3, 4+
+
+def _today_utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+def _yesterday_utc() -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+
+def _compute_next_streak(streak: dict) -> dict:
+    """Return the streak state if the player claimed RIGHT NOW.
+    - First claim ever (or after a break > 1 day): streak = 1.
+    - Consecutive day: streak += 1 (resets to 1 after day 7, cycle_count += 1).
+    - Same day: not allowed (caller checks).
+    """
+    today = _today_utc()
+    yesterday = _yesterday_utc()
+    last = (streak or {}).get("last_claim_date")
+    cur = int((streak or {}).get("current_streak") or 0)
+    cycle = int((streak or {}).get("cycle_count") or 0)
+    if last == yesterday and cur >= 1:
+        new = cur + 1 if cur < 7 else 1
+        new_cycle = cycle + 1 if cur >= 7 else cycle
+    else:
+        new = 1
+        new_cycle = cycle
+    return {"current_streak": new, "last_claim_date": today, "cycle_count": new_cycle}
+
+def _streak_reward_for(day: int, cycle_count: int) -> int:
+    if day <= 0:
+        return 0
+    if day <= 6:
+        return DAILY_REWARDS[day - 1]
+    idx = min(cycle_count, len(DAILY_DAY7_BY_CYCLE) - 1)
+    return DAILY_DAY7_BY_CYCLE[idx]
+
+@api_router.get("/daily/status")
+async def daily_status(user: dict = Depends(get_current_user)):
+    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0, "daily_streak": 1})
+    streak = (state or {}).get("daily_streak") or dict(DEFAULT_DAILY_STREAK)
+    today = _today_utc()
+    claimed_today = streak.get("last_claim_date") == today
+    cur = int(streak.get("current_streak") or 0)
+    cycle = int(streak.get("cycle_count") or 0)
+    # Next "day index" the player will land on if they claim now
+    if claimed_today:
+        next_day = cur
+    else:
+        last = streak.get("last_claim_date")
+        if last == _yesterday_utc() and cur >= 1:
+            next_day = cur + 1 if cur < 7 else 1
+        else:
+            next_day = 1
+    # Rewards table for the upcoming cycle (so UI shows all 7 days)
+    upcoming_cycle = cycle + (1 if (cur >= 7 and not claimed_today) else 0)
+    rewards = [
+        {"day": d, "gems": _streak_reward_for(d, upcoming_cycle), "is_bonus": d == 7}
+        for d in range(1, 8)
+    ]
+    return {
+        "current_streak": cur,
+        "last_claim_date": streak.get("last_claim_date"),
+        "cycle_count": cycle,
+        "claimed_today": claimed_today,
+        "next_day": next_day,
+        "next_reward": _streak_reward_for(next_day, upcoming_cycle if next_day == 7 else cycle),
+        "rewards_table": rewards,
+    }
+
+@api_router.post("/daily/claim")
+async def daily_claim(user: dict = Depends(get_current_user)):
+    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0, "daily_streak": 1})
+    streak = (state or {}).get("daily_streak") or dict(DEFAULT_DAILY_STREAK)
+    today = _today_utc()
+    if streak.get("last_claim_date") == today:
+        raise HTTPException(409, "Already claimed today")
+    new_streak = _compute_next_streak(streak)
+    gems_reward = _streak_reward_for(new_streak["current_streak"], new_streak["cycle_count"])
+    await db.game_states.update_one(
+        {"user_id": user["id"]},
+        {"$inc": {"gems": gems_reward}, "$set": {"daily_streak": new_streak}},
+    )
+    return {
+        "ok": True,
+        "day": new_streak["current_streak"],
+        "gems_credited": gems_reward,
+        "streak": new_streak,
+    }
 
 # ----------------- Mount -----------------
 app.include_router(api_router)

@@ -5,6 +5,8 @@ import { api } from "../lib/api";
 import * as playBilling from "../lib/playBilling";
 import * as admob from "../lib/admob";
 import { OfflineSummaryModal } from "../components/OfflineSummaryModal";
+import { DailyStreakModal } from "../components/DailyStreakModal";
+import { TownPanel } from "../components/TownPanel";
 import { t as tr, getLocale, setLocale, useLocale, tMineral, tRarity, tCfg } from "../lib/i18n";
 import { setSfxVolume, getSfxVolume, setMuted, getMuted } from "../lib/audio";
 import {
@@ -44,6 +46,7 @@ const LEFT_TABS = [
 const RIGHT_TABS = [
   { id: "relics",    labelKey: "tab.relics",    icon: "◆" },
   { id: "skills",    labelKey: "tab.skills",    icon: "✦" },
+  { id: "town",      labelKey: "tab.town",      icon: "⌂" },
   { id: "store",     labelKey: "tab.store",     icon: "♦" },
   { id: "settings",  labelKey: "tab.settings",  icon: "⚙" },
   { id: "stats",     labelKey: "tab.stats",     icon: "Σ" },
@@ -87,6 +90,13 @@ function ensureFields(state) {
     skills: { hitomania: 0, prisa_minera: 0, super_value: 0, ...(state.skills || {}) },
     gem_upgrades: { spawn_gem: 0, money_gem: 0, ...(state.gem_upgrades || {}) },
     gem_mine_state: { tray: 0, last_gen_at: null, ...(state.gem_mine_state || {}) },
+    daily_streak: { current_streak: 0, last_claim_date: null, cycle_count: 0, ...(state.daily_streak || {}) },
+    town: {
+      quests: [], quests_date: null,
+      shop: [], shop_expires_at: null,
+      house: {},
+      ...(state.town || {}),
+    },
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -183,6 +193,9 @@ export default function Game() {
   });
   const [skillTick, setSkillTick] = useState(0); // forces re-render every second for timers/UI
   const [offlineSummary, setOfflineSummary] = useState(null); // welcome-back modal payload
+  // Daily login streak: status fetched on mount; modal shown if not claimed today.
+  const [dailyStatus, setDailyStatus] = useState(null);
+  const [dailyOpen, setDailyOpen] = useState(false);
   stateRef.current = state;
   gridRef.current = grid;
 
@@ -196,7 +209,19 @@ export default function Game() {
         setOfflineSummary(data.offline_summary);
       }
     });
+    // Fetch daily streak status; open modal if not yet claimed today
+    api.get("/daily/status").then(({ data }) => {
+      setDailyStatus(data);
+      if (!data.claimed_today) setDailyOpen(true);
+    }).catch(() => {});
   }, [user]);
+
+  // Refresh state.gems after daily claim (server already credited)
+  const onDailyClaimed = useCallback((res) => {
+    setState((prev) => prev ? { ...prev, gems: (prev.gems || 0) + (res?.gems_credited || 0), daily_streak: res?.streak || prev.daily_streak } : prev);
+    // Refetch status so the modal would show claimed_today=true if reopened
+    api.get("/daily/status").then(({ data }) => setDailyStatus(data)).catch(() => {});
+  }, []);
 
   // Background music — autostart on the first user gesture (Web Audio policy)
   // and stop when unmounting the Game page.
@@ -888,6 +913,23 @@ export default function Game() {
   };
 
   // ─── Skill handlers ───
+  const buyGemUpgrade = (key) => {
+    setState((prev) => {
+      const cfg = GEM_UPGRADES[key];
+      if (!cfg) return prev;
+      const lvl = prev.gem_upgrades?.[key] || 0;
+      if (lvl >= cfg.maxLevel) return prev;
+      const cost = cfg.cost(lvl);
+      if ((prev.gems || 0) < cost) { toast.error(tr("shop.not_enough_gems")); return prev; }
+      toast.success(tr("shop.gem_lv_up", { name: tCfg("gem_upgrades", key, "name", cfg.name), lvl: lvl + 1 }));
+      return {
+        ...prev,
+        gems: prev.gems - cost,
+        gem_upgrades: { ...(prev.gem_upgrades || {}), [key]: lvl + 1 },
+      };
+    });
+  };
+
   const buySkill = (skillId) => {
     setState((prev) => {
       const cfg = SKILLS[skillId];
@@ -953,6 +995,13 @@ export default function Game() {
           onClose={() => setOfflineSummary(null)}
         />
       )}
+
+      <DailyStreakModal
+        open={dailyOpen}
+        status={dailyStatus}
+        onClose={() => setDailyOpen(false)}
+        onClaimed={onDailyClaimed}
+      />
 
       <SparkLayer sparks={sparks} onDone={(id) => setSparks((s) => s.filter((x) => x.id !== id))} />
 
@@ -1067,11 +1116,12 @@ export default function Game() {
             )}
             {tab === "inventory" && <InventoryPanel state={state} onPickMineral={(rows, title) => setInfoPanel({ title, rows })} />}
             {tab === "sell"      && <SellPanel state={state} onSell={sellQty} onSellAll={sellAll} onToggleLock={toggleLock} />}
-            {tab === "shop"      && <UpgradeShopPanel state={state} onBuy={buyUpgrade} onBuyExtractor={buyExtractor} />}
+            {tab === "shop"      && <UpgradeShopPanel state={state} onBuy={buyUpgrade} onBuyExtractor={buyExtractor} onBuyGem={buyGemUpgrade} />}
             {tab === "auto"      && <AutoMinePanel state={state} onBuy={buyAutomine} />}
             {tab === "hitos"     && <HitosPanel state={state} />}
             {tab === "relics"    && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
             {tab === "skills"    && <SkillsPanel state={state} onBuy={buySkill} />}
+            {tab === "town"      && <TownPanel state={state} setState={setState} userId={user?.id} unlockLevel={TOWN_UNLOCK_LEVEL} />}
             {tab === "store"     && <GemStorePanel />}
             {tab === "settings"  && <SettingsPanel saveNow={() => saveState(stateRef.current)} logout={logout} />}
             {tab === "stats"     && <StatsPanel state={state} />}
@@ -1471,21 +1521,26 @@ function LeaderboardPanel({ rows, me }) {
 
 
 // ---------------- UPGRADE SHOP (buy with coins) ----------------
-function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
+function UpgradeShopPanel({ state, onBuy, onBuyExtractor, onBuyGem }) {
   const [sub, setSub] = useState("upgrades");
   return (
     <Panel title={tr("panel.shop")}>
       <div className="flex gap-1 mb-2" data-testid="shop-subtabs">
         <button
           onClick={() => setSub("upgrades")}
-          className={`flex-1 py-1 border font-mono text-[9.5px] tracking-widest ${sub === "upgrades" ? "border-amber-300 bg-amber-300 text-black" : "border-amber-300/20 bg-black/40 text-amber-100/70"}`}
+          className={`flex-1 py-1 border font-mono text-[9px] tracking-widest ${sub === "upgrades" ? "border-amber-300 bg-amber-300 text-black" : "border-amber-300/20 bg-black/40 text-amber-100/70"}`}
           data-testid="shop-sub-upgrades"
         >{tr("shop.upgrades")}</button>
         <button
           onClick={() => setSub("extractors")}
-          className={`flex-1 py-1 border font-mono text-[9.5px] tracking-widest ${sub === "extractors" ? "border-amber-300 bg-amber-300 text-black" : "border-amber-300/20 bg-black/40 text-amber-100/70"}`}
+          className={`flex-1 py-1 border font-mono text-[9px] tracking-widest ${sub === "extractors" ? "border-amber-300 bg-amber-300 text-black" : "border-amber-300/20 bg-black/40 text-amber-100/70"}`}
           data-testid="shop-sub-extractors"
         >{tr("shop.extractors")}</button>
+        <button
+          onClick={() => setSub("gems")}
+          className={`flex-1 py-1 border font-mono text-[9px] tracking-widest ${sub === "gems" ? "border-cyan-300 bg-cyan-300 text-black" : "border-cyan-300/30 bg-black/40 text-cyan-100/70"}`}
+          data-testid="shop-sub-gems"
+        >{tr("shop.gem_upgrades")}</button>
       </div>
 
       {sub === "upgrades" && (
@@ -1569,6 +1624,53 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor }) {
                     data-testid={`extractor-${mk}-btn`}
                   >
                     {unlocked ? `${fmt(cost)} ◆` : tr("common.locked")}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {sub === "gems" && (
+        <>
+          <p className="font-mono text-[10px] tracking-widest text-cyan-200/80 mb-1.5">{tr("shop.gem_upgrades")}</p>
+          <p className="font-mono text-[9px] text-white/40 mb-2 leading-snug">{tr("shop.spend_gems")}</p>
+          <div className="grid grid-cols-1 gap-1.5" data-testid="gem-upgrade-panel">
+            {GEM_UPGRADE_KEYS.map((key) => {
+              const cfg = GEM_UPGRADES[key];
+              const lvl = state.gem_upgrades?.[key] || 0;
+              const maxed = lvl >= cfg.maxLevel;
+              const cost = maxed ? 0 : cfg.cost(lvl);
+              let curEff = "—", nxtEff = "—";
+              if (key === "spawn_gem") {
+                curEff = `-${(lvl * cfg.secondsPerLevel).toFixed(2)}s`;
+                nxtEff = maxed ? "—" : `-${((lvl + 1) * cfg.secondsPerLevel).toFixed(2)}s`;
+              } else if (key === "money_gem") {
+                curEff = `×${cfg.multiplier(lvl).toFixed(2)}`;
+                nxtEff = maxed ? "—" : `×${cfg.multiplier(lvl + 1).toFixed(2)}`;
+              }
+              return (
+                <div key={key} className="border border-cyan-300/30 bg-black/30 p-2 space-y-1" data-testid={`gem-upgrade-${key}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="text-cyan-300 text-sm">{cfg.icon}</span>
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-cyan-100 truncate">{tCfg("gem_upgrades", key, "name", cfg.name)}</p>
+                    </div>
+                    <p className="font-mono text-[9px] text-cyan-300">{lvl}/{cfg.maxLevel}</p>
+                  </div>
+                  <p className="font-mono text-[9px] text-white/55 leading-snug">{tCfg("gem_upgrades", key, "desc", cfg.desc)}</p>
+                  <div className="flex justify-between font-mono text-[9px]">
+                    <span className="text-cyan-100">{curEff}</span>
+                    <span className="text-cyan-300">→ {nxtEff}</span>
+                  </div>
+                  <button
+                    onClick={() => onBuyGem(key)}
+                    disabled={maxed || (state.gems || 0) < cost}
+                    className="w-full py-1 border border-cyan-300/50 bg-cyan-300/10 hover:bg-cyan-300 hover:text-black disabled:opacity-30 disabled:hover:bg-cyan-300/10 disabled:hover:text-white font-mono text-[9px] tracking-widest text-cyan-100"
+                    data-testid={`gem-upgrade-${key}-btn`}
+                  >
+                    {maxed ? tr("common.maxed") : `${fmt(cost)} ♦`}
                   </button>
                 </div>
               );
