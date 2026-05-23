@@ -17,6 +17,7 @@ import {
   SHOP_UPGRADES, SHOP_UPGRADE_KEYS, EXTRACTORS,
   RELICS, RELIC_KEYS, relicSellMultiplier, relicXpMultiplier, computeSellPrice, reservedFor, sellableAmount,
   SKILLS, SKILL_KEYS, GEM_SPAWN_INTERVAL,
+  GEM_UPGRADES, GEM_UPGRADE_KEYS, GEM_MINE_TRAY_MAX, GEM_MINE_INTERVAL_MS, TOWN_UNLOCK_LEVEL,
   ACHIEVEMENTS, pickMineral, pickRarity, unlockedMilestones, nextMilestoneInfo,
   xpForNext, fmt, fmtExact, fmtPct, computeProbs, computeLevelFromXp,
 } from "../lib/gameConfig";
@@ -84,6 +85,8 @@ function ensureFields(state) {
     hand_mine_count: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.hand_mine_count || {}) },
     gems: state.gems || 0,
     skills: { hitomania: 0, prisa_minera: 0, super_value: 0, ...(state.skills || {}) },
+    gem_upgrades: { spawn_gem: 0, money_gem: 0, ...(state.gem_upgrades || {}) },
+    gem_mine_state: { tray: 0, last_gen_at: null, ...(state.gem_mine_state || {}) },
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -329,6 +332,11 @@ export default function Game() {
       const s = stateRef.current;
       if (!s) return;
       let interval = SHOP_UPGRADES.spawn_speed.interval(s.upgrades.spawn_speed || 0);
+      // Gem upgrade "El Tiempo es Mineral": -0.01s per level → -10ms per level.
+      const sgLvl = s.gem_upgrades?.spawn_gem || 0;
+      if (sgLvl > 0) {
+        interval = Math.max(50, interval - sgLvl * (GEM_UPGRADES.spawn_gem.secondsPerLevel * 1000));
+      }
       // Gran Veta boost
       if (Date.now() < spawnBoostUntilRef.current) {
         interval = Math.max(50, interval * spawnBoostMultRef.current);
@@ -551,6 +559,13 @@ export default function Game() {
         hand_mine_count: newExtractorCount,
         stats: newStats,
       };
+      // Pico de Dinero — 10% chance per mine (manual or auto) to drop +lvl extra coins.
+      const mpLvl = prev.upgrades?.money_pickaxe || 0;
+      if (mpLvl > 0 && Math.random() < SHOP_UPGRADES.money_pickaxe.chance()) {
+        const bonus = SHOP_UPGRADES.money_pickaxe.bonus(mpLvl);
+        next.coins = (prev.coins || 0) + bonus;
+        next.stats = { ...next.stats, total_coins_earned: (next.stats.total_coins_earned || 0) + bonus };
+      }
       const earned = ACHIEVEMENTS.filter((a) => !next.achievements.includes(a.id) && a.check(next));
       if (earned.length) {
         earned.forEach((a) => toast.success(tr("awards.unlocked_full", { name: a.name }), { description: a.desc }));
@@ -560,7 +575,65 @@ export default function Game() {
     }));
   }, []);
 
-  // Click-mine handler (capture coords synchronously)
+  // ─── Gem Mine: while ONLINE, accumulates 1 gem per hour per level into a tray
+  // (max 10). Timer is paused when the tab is hidden or the page closed (when
+  // visibility changes back to "visible" we set last_gen_at = now).
+  useEffect(() => {
+    const tickGemMine = () => {
+      if (document.visibilityState !== "visible") return;
+      setState((prev) => {
+        if (!prev) return prev;
+        const lvl = prev.upgrades?.gem_mine || 0;
+        if (lvl === 0) return prev;
+        const gms = prev.gem_mine_state || { tray: 0, last_gen_at: null };
+        const now = Date.now();
+        const last = gms.last_gen_at ? new Date(gms.last_gen_at).getTime() : now;
+        const intervalMs = GEM_MINE_INTERVAL_MS / Math.max(1, lvl);
+        const elapsed = now - last;
+        if (elapsed < intervalMs) return prev;
+        const produced = Math.floor(elapsed / intervalMs);
+        if (produced <= 0) return prev;
+        const oldTray = gms.tray || 0;
+        const newTray = Math.min(GEM_MINE_TRAY_MAX, oldTray + produced);
+        if (newTray === oldTray) return prev;
+        // Advance the last_gen_at by the consumed intervals so leftover time carries over.
+        const newLast = new Date(last + produced * intervalMs).toISOString();
+        return { ...prev, gem_mine_state: { tray: newTray, last_gen_at: newLast } };
+      });
+    };
+    const id = setInterval(tickGemMine, 5000);
+    // Reset last_gen_at on visibility-resume so paused time is NOT counted.
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        setState((prev) => {
+          if (!prev) return prev;
+          const lvl = prev.upgrades?.gem_mine || 0;
+          if (lvl === 0) return prev;
+          return { ...prev, gem_mine_state: { ...(prev.gem_mine_state || { tray: 0 }), last_gen_at: new Date().toISOString() } };
+        });
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    onVis(); // initialize on mount
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
+  }, []);
+
+  // Collect gems from the mine tray (called when the player taps the mine row in Shop).
+  const collectGemMine = () => {
+    setState((prev) => {
+      if (!prev) return prev;
+      const tray = prev.gem_mine_state?.tray || 0;
+      if (tray <= 0) { toast.message(getLocale() === "es" ? "La bandeja está vacía" : "Tray is empty"); return prev; }
+      toast.success(`+${tray} ♦`);
+      return {
+        ...prev,
+        gems: (prev.gems || 0) + tray,
+        gem_mine_state: { ...(prev.gem_mine_state || {}), tray: 0 },
+      };
+    });
+  };
+
+
   const onMineEvent = useCallback((idx, evt) => {
     const rect = evt.currentTarget.getBoundingClientRect();
     applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);

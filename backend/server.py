@@ -106,6 +106,7 @@ DEFAULT_RELICS = {"super_coal_pickaxe": 0, "copper_gear": 0, "knowledge_helmet":
 DEFAULT_EXTRACTORS = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_HAND_MINE_COUNT = {k: 0 for k in MINERAL_KEYS}
 DEFAULT_SKILLS = {"hitomania": 0, "prisa_minera": 0, "super_value": 0}
+DEFAULT_GEM_UPGRADES = {"spawn_gem": 0, "money_gem": 0}
 DEFAULT_UPGRADES = {"spawn_speed": 0, "fortune": 0, "magic_mine": 0}
 DEFAULT_STATS = {
     "total_mined": 0,
@@ -131,6 +132,8 @@ def new_game_state(user_id: str) -> dict:
         "hand_mine_count": dict(DEFAULT_HAND_MINE_COUNT),
         "gems": 0,
         "skills": dict(DEFAULT_SKILLS),
+        "gem_upgrades": dict(DEFAULT_GEM_UPGRADES),
+        "gem_mine_state": {"tray": 0, "last_gen_at": None},
         "stats": {**DEFAULT_STATS, "rarity_mined": dict(DEFAULT_RARITY_MINED)},
         "achievements": [],
         "last_seen_at": datetime.now(timezone.utc).isoformat(),
@@ -238,6 +241,8 @@ class GameStateIn(BaseModel):
     hand_mine_count: Dict[str, int] = {}
     gems: int = 0
     skills: Dict[str, int] = {}
+    gem_upgrades: Dict[str, int] = {}
+    gem_mine_state: dict = {}  # { tray: int, last_gen_at: iso }
 
 # ----------------- Auth Routes -----------------
 @api_router.post("/auth/register", response_model=AuthResp)

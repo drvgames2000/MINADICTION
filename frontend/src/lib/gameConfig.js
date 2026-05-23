@@ -181,6 +181,27 @@ export const SHOP_UPGRADES = {
     cost: (lvl) => 1000 * Math.pow(3, lvl),
     chance: (lvl) => 0.01 * lvl, // L1=1%, L10=10%
   },
+  // ─── NEW: paid in COINS (same shop tab as upgrades above) ──────────────────
+  money_pickaxe: {
+    name: "Pico de Dinero",
+    desc: "10% de probabilidad por minado de soltar +nivel monedas extra.",
+    icon: "$",
+    maxLevel: 20,
+    // L1=5000, L2=10000, … L20=100000  (price grows by +5000 each level)
+    cost: (lvl) => 5000 * (lvl + 1),
+    chance: () => 0.10,           // fixed 10%
+    bonus: (lvl) => lvl,           // L1=+1 coin, L20=+20 coins
+  },
+  gem_mine: {
+    name: "Mina de Gemas",
+    desc: "Genera ♦ gemas mientras juegas. Toca aquí para recoger (bandeja máx 10).",
+    icon: "♦",
+    maxLevel: 3,
+    // L1=100K, L2=10M, L3=1B
+    cost: (lvl) => [100_000, 10_000_000, 1_000_000_000][lvl],
+    // gems generated per hour at each level
+    gemsPerHour: (lvl) => lvl,
+  },
 };
 
 export const SHOP_UPGRADE_KEYS = Object.keys(SHOP_UPGRADES);
@@ -357,7 +378,9 @@ export function computeSellPrice(state, mineralKey, qty) {
   const m = MINERALS[mineralKey];
   if (!m || qty <= 0) return 0;
   const mult = relicSellMultiplier(state, mineralKey);
-  return applySellRounding(m.sell * qty * mult);
+  // Gem upgrade "Me Gusta el Dinero" — multiplicative +10% per level.
+  const gemMult = GEM_UPGRADES.money_gem.multiplier(state?.gem_upgrades?.money_gem || 0);
+  return applySellRounding(m.sell * qty * mult * gemMult);
 }
 
 // Returns the reserved amount for a mineral due to the pinned relic (cost of its next level)
@@ -470,3 +493,34 @@ export const SKILLS = {
   },
 };
 export const SKILL_KEYS = Object.keys(SKILLS);
+
+// ────────────────────────────────────────────────────────────────────────────
+// GEM-PAID UPGRADES (separate sub-tab inside Shop)
+// Persisted under `state.gem_upgrades[id] = level`.
+// ────────────────────────────────────────────────────────────────────────────
+export const GEM_UPGRADES = {
+  spawn_gem: {
+    name: "El Tiempo es Mineral",
+    desc: "Reduce el tiempo de aparición de minerales en 0.01s por nivel.",
+    icon: "⏱",
+    maxLevel: 10,
+    cost: () => 50,
+    secondsPerLevel: 0.01, // subtract per level from base spawn interval
+  },
+  money_gem: {
+    name: "Me Gusta el Dinero",
+    desc: "Aumenta el precio de venta de minerales un 10% por nivel (multiplicativo).",
+    icon: "💰",
+    maxLevel: 20,
+    cost: () => 50,
+    multiplier: (lvl) => Math.pow(1.10, lvl), // L1 = 1.10x, L20 ≈ 6.73x
+  },
+};
+export const GEM_UPGRADE_KEYS = Object.keys(GEM_UPGRADES);
+
+// Gem-mine constants ────────────────────────────────────────────────────────
+export const GEM_MINE_TRAY_MAX = 10;                  // tray caps at 10 gems
+export const GEM_MINE_INTERVAL_MS = 60 * 60 * 1000;   // 1 gem per hour per level
+// Town unlock ───────────────────────────────────────────────────────────────
+export const TOWN_UNLOCK_LEVEL = 7;
+
