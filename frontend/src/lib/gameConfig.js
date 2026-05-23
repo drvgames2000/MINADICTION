@@ -248,20 +248,39 @@ export const EXTRACTORS = Object.fromEntries(
 );
 
 // ---------- AUTO-MINE ----------
+// New model (v2): autominers do NOT pick minerals from the grid anymore.
+// Every 10s they GENERATE minerals directly into inventory based on yields.
+// yields = [common, uncommon, rare, epic, legendary]
+// Formula derived from user spec for levels 1-5:
+//   common    = lvl
+//   uncommon  = max(0, lvl - 2)
+//   rare      = max(0, lvl - 4)
+//   epic      = max(0, lvl - 6)
+//   legendary = max(0, lvl - 8)
 export const AUTOMINE_UNLOCK_XP = 100000;
+export const AUTOMINE_INTERVAL_MS = 10000;
 
-export const AUTOMINE_LEVELS = [
-  { lvl: 1,  cost: 100_000,           interval: 10000, maxRarityIdx: 1 },
-  { lvl: 2,  cost: 1_000_000,         interval: 9000,  maxRarityIdx: 1 },
-  { lvl: 3,  cost: 10_000_000,        interval: 8000,  maxRarityIdx: 2 },
-  { lvl: 4,  cost: 100_000_000,       interval: 7000,  maxRarityIdx: 2 },
-  { lvl: 5,  cost: 1_000_000_000,     interval: 6000,  maxRarityIdx: 3 },
-  { lvl: 6,  cost: 10_000_000_000,    interval: 5000,  maxRarityIdx: 3 },
-  { lvl: 7,  cost: 100_000_000_000,   interval: 4000,  maxRarityIdx: 4 },
-  { lvl: 8,  cost: 1_000_000_000_000, interval: 3000,  maxRarityIdx: 4 },
-  { lvl: 9,  cost: 2_000_000_000_000, interval: 2000,  maxRarityIdx: 4 },
-  { lvl: 10, cost: 3_000_000_000_000, interval: 1000,  maxRarityIdx: 4 },
-];
+function autoYields(lvl) {
+  return [
+    lvl,
+    Math.max(0, lvl - 2),
+    Math.max(0, lvl - 4),
+    Math.max(0, lvl - 6),
+    Math.max(0, lvl - 8),
+  ];
+}
+
+export const AUTOMINE_LEVELS = Array.from({ length: 10 }, (_, i) => {
+  const lvl = i + 1;
+  return {
+    lvl,
+    cost: [100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000,
+           10_000_000_000, 100_000_000_000, 1_000_000_000_000,
+           2_000_000_000_000, 3_000_000_000_000][i],
+    interval: AUTOMINE_INTERVAL_MS,
+    yields: autoYields(lvl),
+  };
+});
 export const AUTOMINE_MAX_LEVEL = AUTOMINE_LEVELS.length;
 
 // ---------- RELICS ----------

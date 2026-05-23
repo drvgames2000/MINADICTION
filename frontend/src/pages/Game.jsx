@@ -16,7 +16,7 @@ import {
 } from "../lib/music";
 import {
   MINERALS, MINERAL_ORDER, RARITIES, RARITY_MAP, LEVEL_THRESHOLDS, MAX_LEVEL, GRID_SIZE,
-  AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL,
+  AUTOMINE_UNLOCK_XP, AUTOMINE_LEVELS, AUTOMINE_MAX_LEVEL, AUTOMINE_INTERVAL_MS,
   SHOP_UPGRADES, SHOP_UPGRADE_KEYS, EXTRACTORS,
   RELICS, RELIC_KEYS, relicSellMultiplier, relicXpMultiplier, computeSellPrice, reservedFor, sellableAmount,
   SKILLS, SKILL_KEYS, GEM_SPAWN_INTERVAL,
@@ -824,41 +824,97 @@ export default function Game() {
     lastDragPosRef.current = cur;
   }, [applyMine]);
 
-  // Auto-mining: one interval per mineral that has automine level > 0
+  // Auto-mining v2 — generate minerals directly into inventory every 10s.
+  // Each automine level grants a YIELDS vector of [common, uncommon, rare, epic, legendary]
+  // counts that get added to the player's stock for that mineral. XP, milestone progress,
+  // sell-price reservation, stats and rarity-mined counters all tick normally.
+  // The grid is no longer touched by autominers.
   useEffect(() => {
     if (!state) return;
     const timers = [];
+    const RARITY_ORDER = ["common", "uncommon", "rare", "epic", "legendary"];
     Object.entries(state.automine).forEach(([mineralKey, lvl]) => {
       if (!lvl || lvl < 1) return;
       const cfg = AUTOMINE_LEVELS[lvl - 1];
-      const maxRarityIdx = cfg.maxRarityIdx;
+      const yields = cfg.yields || [];
+      const mineral = MINERALS[mineralKey];
+      if (!mineral) return;
       const tick = () => {
-        const g = gridRef.current;
-        // Find candidate cells for this mineral with rarity within cap
-        const candidates = [];
-        for (let i = 0; i < g.length; i++) {
-          const c = g[i];
-          if (!c || c.mineral !== mineralKey) continue;
-          const rIdx = RARITIES.findIndex((r) => r.id === (c.rarity || "common"));
-          if (rIdx <= maxRarityIdx) candidates.push(i);
-        }
-        if (candidates.length === 0) return;
-        const pick = candidates[Math.floor(Math.random() * candidates.length)];
-        // Find cell's DOM rect for sparks
-        const el = document.querySelector(`[data-testid="grid-cell-${pick % GRID_SIZE}-${Math.floor(pick / GRID_SIZE)}"]`);
-        let sx = null, sy = null;
-        if (el) {
-          const r = el.getBoundingClientRect();
-          sx = r.left + r.width / 2;
-          sy = r.top + r.height / 2;
-        }
-        applyMine(pick, sx, sy, true);
+        setState((prev) => {
+          if (!prev) return prev;
+          // Compute total yield + XP for this tick across all rarities
+          let invAdd = 0;
+          let xpAdd = 0;
+          let progressAdd = 0;
+          const rarityAdd = {};
+          for (let i = 0; i < yields.length; i++) {
+            const n = yields[i];
+            if (!n) continue;
+            const rid = RARITY_ORDER[i];
+            const r = RARITY_MAP[rid];
+            if (!r) continue;
+            invAdd += n * r.mult;
+            xpAdd += n * mineral.xp * r.mult;
+            progressAdd += n * r.mult;
+            rarityAdd[rid] = (rarityAdd[rid] || 0) + n;
+          }
+          if (invAdd === 0) return prev;
+          // Apply cosmetic XP bonus + active XP buff (cosmetic gold doesn't apply here —
+          // gold is granted at sell time). Knowledge Helmet relic also multiplies.
+          const { xpMult: cosXp } = cosmeticBonuses(prev);
+          const xpRelic = relicXpMultiplier(prev);
+          const xpBuff = buffMult(prev, "xp");
+          const xpFinal = Math.round(xpAdd * xpRelic * cosXp * xpBuff);
+          // Milestone progress crossing → toast on rarity unlock
+          const prevProg = prev.mineral_progress[mineralKey] || 0;
+          const newProg = prevProg + progressAdd;
+          const prevUn = unlockedMilestones(prevProg);
+          const newUn = unlockedMilestones(newProg);
+          if (newUn > prevUn) {
+            const nr = RARITIES[newUn];
+            toast.success(tr("hitos.rarity_unlocked", { mineral: tMineral(mineralKey), rarity: tRarity(nr.id) }));
+          }
+          // Level-up check
+          let newLevel = prev.level;
+          let newXp = prev.xp + xpFinal;
+          while (newLevel < MAX_LEVEL && newXp >= LEVEL_THRESHOLDS[newLevel + 1]) {
+            newLevel += 1;
+            const unlockedMin = Object.entries(MINERALS).find(([, m]) => m.minLevel === newLevel);
+            setLevelUpFlash({ level: newLevel, mineral: unlockedMin ? unlockedMin[0] : null });
+            setTimeout(() => setLevelUpFlash(null), 2200);
+            playLevelUp();
+          }
+          // Merge rarity_mined counts
+          const newRM = { ...prev.stats.rarity_mined };
+          for (const k of Object.keys(rarityAdd)) newRM[k] = (newRM[k] || 0) + rarityAdd[k];
+          const next = {
+            ...prev,
+            xp: newXp,
+            level: newLevel,
+            inventory: { ...prev.inventory, [mineralKey]: (prev.inventory[mineralKey] || 0) + invAdd },
+            mineral_progress: { ...prev.mineral_progress, [mineralKey]: newProg },
+            stats: {
+              ...prev.stats,
+              total_mined: (prev.stats.total_mined || 0) + Object.values(rarityAdd).reduce((a, b) => a + b, 0),
+              total_xp_earned: (prev.stats.total_xp_earned || 0) + xpFinal,
+              rarity_mined: newRM,
+            },
+          };
+          const earned = ACHIEVEMENTS.filter((a) => !next.achievements.includes(a.id) && a.check(next));
+          if (earned.length) {
+            earned.forEach((a) => toast.success(tr("awards.unlocked_full", { name: a.name }), { description: a.desc }));
+            next.achievements = [...next.achievements, ...earned.map((a) => a.id)];
+          }
+          return next;
+        });
+        // Light audio feedback
+        try { playMine(mineralKey); } catch (_) {}
       };
       const id = setInterval(tick, cfg.interval);
       timers.push(id);
     });
     return () => timers.forEach(clearInterval);
-  }, [state?.automine, applyMine, state]);
+  }, [state?.automine]);
 
   // Cleanup ray strikes after animation
   useEffect(() => {
@@ -1362,7 +1418,6 @@ export default function Game() {
                 const x = i % GRID_SIZE;
                 const y = Math.floor(i / GRID_SIZE);
                 const isStriking = strikingSet.has(i);
-                const isAutomined = !!(cell && cell.kind !== "gem" && state.automine[cell.mineral] > 0);
                 return (
                   <GridCell
                     key={i}
@@ -1373,7 +1428,7 @@ export default function Game() {
                     iconSize={iconSize}
                     gemIconSize={gemIconSize}
                     isStriking={isStriking}
-                    isAutomined={isAutomined}
+                    isAutomined={false}
                     onMineEvent={onMineEvent}
                   />
                 );
@@ -1557,18 +1612,22 @@ function AutoMinePanel({ state, onBuy }) {
   }
   return (
     <Panel title={tr("panel.automine")}>
-      <p className="font-mono text-[10px] text-white/40 mb-2">{getLocale() === "es" ? "Mina automáticamente este recurso del tablero." : "Auto-mines this resource on the grid."}</p>
+      <p className="font-mono text-[10px] text-white/40 mb-2">{tr("auto.hint")}</p>
       <div className="space-y-1.5" data-testid="automine-panel">
         {MINERAL_ORDER.map((key) => {
           const m = MINERALS[key];
           const lvl = state.automine[key] || 0;
           const maxed = lvl >= AUTOMINE_MAX_LEVEL;
           const cfg = maxed ? AUTOMINE_LEVELS[AUTOMINE_LEVELS.length - 1] : AUTOMINE_LEVELS[lvl];
+          const nextCfg = AUTOMINE_LEVELS[Math.min(lvl, AUTOMINE_LEVELS.length - 1)];
           const nextCost = maxed ? 0 : cfg.cost;
-          const cap = RARITIES[cfg.maxRarityIdx];
           const milestone = unlockedMilestones(state.mineral_progress[key] || 0);
+          const RARITY_LABEL_ORDER = ["common", "uncommon", "rare", "epic", "legendary"];
+          // Current yields preview (skip if level 0 → show "Inactivo")
+          const curYields = lvl > 0 ? AUTOMINE_LEVELS[lvl - 1].yields : null;
+          const nxtYields = !maxed ? nextCfg.yields : null;
           return (
-            <div key={key} className="border border-white/10 p-2 space-y-1">
+            <div key={key} className="border border-white/10 p-2 space-y-1" data-testid={`automine-${key}`}>
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
                   <MineralIcon mineral={key} size={18} rarity={milestone > 0 ? RARITIES[milestone].id : "common"} />
@@ -1576,11 +1635,30 @@ function AutoMinePanel({ state, onBuy }) {
                 </div>
                 <p className="font-mono text-[10px] text-amber-300">{tr("common.lv")} {lvl}/{AUTOMINE_MAX_LEVEL}</p>
               </div>
-              <p className="font-mono text-[9.5px] text-white/50">
-                {lvl > 0
-                  ? (getLocale() === "es" ? `1 cada ${cfg.interval / 1000}s · hasta ${tRarity(cap.id)}` : `1 per ${cfg.interval / 1000}s · up to ${cap.name}`)
-                  : (getLocale() === "es" ? "Inactivo" : "Not active")}
-              </p>
+              {curYields ? (
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="font-mono text-[9px] text-white/50 tracking-wider">/{AUTOMINE_INTERVAL_MS / 1000}s:</span>
+                  {curYields.map((n, i) => n > 0 ? (
+                    <span
+                      key={i}
+                      className={`px-1 font-mono text-[9px] border ${
+                        i === 0 ? "border-white/30 text-white/80"
+                        : i === 1 ? "border-green-400/50 text-green-300"
+                        : i === 2 ? "border-blue-400/60 text-blue-300"
+                        : i === 3 ? "border-purple-400/60 text-purple-300"
+                        : "border-amber-300/60 text-amber-300"
+                      }`}
+                    >+{n} {tRarity(RARITY_LABEL_ORDER[i]).slice(0, 4)}</span>
+                  ) : null)}
+                </div>
+              ) : (
+                <p className="font-mono text-[9.5px] text-white/50">{getLocale() === "es" ? "Inactivo" : "Not active"}</p>
+              )}
+              {!maxed && nxtYields && lvl < AUTOMINE_MAX_LEVEL && (
+                <p className="font-mono text-[8.5px] text-cyan-300/70 tracking-wider">
+                  → {tr("common.lv")} {lvl + 1}: {nxtYields.map((n, i) => n > 0 ? `+${n}${RARITY_LABEL_ORDER[i].slice(0, 1).toUpperCase()}` : "").filter(Boolean).join(" · ")}
+                </p>
+              )}
               <button
                 onClick={() => onBuy(key)}
                 disabled={maxed || state.coins < nextCost}
@@ -1657,10 +1735,10 @@ function LeaderboardPanel({ rows, me, equippedFrame }) {
     frame_emerald: "ring-2 ring-emerald-300/80 ring-offset-0",
     frame_ruby:    "ring-2 ring-red-400/80 ring-offset-0",
   };
-  const FRAME_DOT = {
-    frame_amber:   "bg-amber-300",
-    frame_emerald: "bg-emerald-300",
-    frame_ruby:    "bg-red-400",
+  const FRAME_CLASS = {
+    frame_amber:   "profile-frame-amber",
+    frame_emerald: "profile-frame-emerald",
+    frame_ruby:    "profile-frame-ruby",
   };
   return (
     <Panel title={tr("panel.top")}>
@@ -1669,12 +1747,12 @@ function LeaderboardPanel({ rows, me, equippedFrame }) {
         {rows.map((r, i) => {
           const isMe = r.username === me.username;
           const ringCls = isMe && equippedFrame ? (FRAME_RING[equippedFrame] || "") : "";
-          const dotCls = isMe && equippedFrame ? FRAME_DOT[equippedFrame] : null;
+          const frameCls = isMe && equippedFrame ? FRAME_CLASS[equippedFrame] : null;
           return (
             <div key={i} className={`flex items-center justify-between px-2 py-1.5 border ${isMe ? "border-amber-300/50 bg-amber-300/5" : "border-white/5"} ${ringCls}`}>
               <div className="flex items-center gap-2">
                 <span className="font-display font-black text-amber-300 w-6 text-right">{i + 1}</span>
-                {dotCls && <span className={`inline-block w-2 h-2 rounded-full ${dotCls}`} title="Profile frame" />}
+                {frameCls && <span className={`profile-frame-badge ${frameCls}`} title="Profile frame" />}
                 <span className="font-mono text-xs uppercase">{r.username}</span>
               </div>
               <div className="text-right font-mono text-[10px]">

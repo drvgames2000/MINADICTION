@@ -121,9 +121,9 @@ export const HOUSE_COSMETICS = [
   { id: "skin_ruby",     kind: "pickaxe_skin",  price_kind: "gems",  price: 200,       bonus_kind: "gold_pct",  bonus: 15, label_es: "Pico de Rubí",    label_en: "Ruby Pickaxe" },
   { id: "skin_diamond",  kind: "pickaxe_skin",  price_kind: "gems",  price: 500,       bonus_kind: "gold_pct",  bonus: 25, label_es: "Pico de Diamante",label_en: "Diamond Pickaxe" },
   // Grid backgrounds — grant extra gems on every gem pickup
-  { id: "bg_cave",       kind: "grid_bg",       price_kind: "coins", price: 25_000,    bonus_kind: "gem_extra", bonus: 1,  label_es: "Fondo Cueva",     label_en: "Cave Background" },
-  { id: "bg_deep",       kind: "grid_bg",       price_kind: "gems",  price: 250,       bonus_kind: "gem_extra", bonus: 2,  label_es: "Fondo Abismo",    label_en: "Abyss Background" },
-  { id: "bg_lava",       kind: "grid_bg",       price_kind: "gems",  price: 600,       bonus_kind: "gem_extra", bonus: 3,  label_es: "Fondo Lava",      label_en: "Lava Background" },
+  { id: "bg_cave",       kind: "grid_bg",       price_kind: "gems",  price: 500,       bonus_kind: "gem_extra", bonus: 1,  label_es: "Fondo Cueva",     label_en: "Cave Background" },
+  { id: "bg_deep",       kind: "grid_bg",       price_kind: "gems",  price: 500,       bonus_kind: "gem_extra", bonus: 1,  label_es: "Fondo Abismo",    label_en: "Abyss Background" },
+  { id: "bg_lava",       kind: "grid_bg",       price_kind: "gems",  price: 1000,      bonus_kind: "gem_extra", bonus: 2,  label_es: "Fondo Lava",      label_en: "Lava Background" },
 ];
 
 // Derive the total XP / gold / gem-extra bonuses from OWNED cosmetics.

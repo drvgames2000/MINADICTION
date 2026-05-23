@@ -72,23 +72,102 @@
     crosshair;
 }
 
-/* Grid backgrounds — applied to the mining-grid container when equipped */
+/* Grid backgrounds — applied to the mining-grid container when equipped.
+   Each background has its own subtle animation to make the cosmetic feel
+   alive without distracting from the gameplay. */
+@keyframes cave-dust {
+  0%, 100% { background-position: 0% 0%, 0% 0%, 0% 0%; }
+  50%      { background-position: 0% 1%, 0% -1%, 0% 0%; }
+}
+@keyframes deep-glow {
+  0%, 100% { filter: brightness(1) saturate(1); }
+  50%      { filter: brightness(1.15) saturate(1.2); }
+}
+@keyframes lava-pulse {
+  0%, 100% { background-position: 50% 100%, 20% 80%, 0% 0%; }
+  50%      { background-position: 48% 102%, 22% 82%, 0% 0%; }
+}
+
 .grid-bg-cave {
   background:
-    radial-gradient(ellipse at 30% 20%, rgba(80,55,30,0.45) 0%, transparent 60%),
-    radial-gradient(ellipse at 75% 80%, rgba(40,30,20,0.55) 0%, transparent 65%),
+    radial-gradient(ellipse at 30% 20%, rgba(168,121,68,0.32) 0%, transparent 60%),
+    radial-gradient(ellipse at 75% 80%, rgba(60,40,25,0.55) 0%, transparent 65%),
     linear-gradient(180deg, #1a120c 0%, #0a0604 100%);
+  position: relative;
+  animation: cave-dust 14s ease-in-out infinite;
+}
+.grid-bg-cave::after {
+  content: "";
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(circle at 22% 38%, rgba(255,220,180,0.04) 0px, transparent 2px),
+    radial-gradient(circle at 78% 65%, rgba(255,200,160,0.05) 0px, transparent 1.6px),
+    radial-gradient(circle at 50% 92%, rgba(255,225,180,0.03) 0px, transparent 1.8px);
+  background-size: 80px 80px;
+  opacity: 0.7;
 }
 .grid-bg-deep {
   background:
-    radial-gradient(ellipse at 50% 100%, rgba(99,102,241,0.25) 0%, transparent 60%),
-    radial-gradient(ellipse at 80% 10%, rgba(167,139,250,0.18) 0%, transparent 55%),
+    radial-gradient(ellipse at 50% 100%, rgba(99,102,241,0.30) 0%, transparent 60%),
+    radial-gradient(ellipse at 80% 10%, rgba(167,139,250,0.20) 0%, transparent 55%),
     linear-gradient(180deg, #0c0a1e 0%, #050314 100%);
+  position: relative;
+  animation: deep-glow 6s ease-in-out infinite;
+}
+.grid-bg-deep::after {
+  content: "";
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(circle at 18% 42%, rgba(167,139,250,0.12) 0px, transparent 3px),
+    radial-gradient(circle at 70% 28%, rgba(99,102,241,0.10) 0px, transparent 2.2px),
+    radial-gradient(circle at 55% 85%, rgba(196,181,253,0.10) 0px, transparent 2px);
+  background-size: 120px 120px;
+  opacity: 0.8;
 }
 .grid-bg-lava {
   background:
-    radial-gradient(ellipse at 50% 100%, rgba(251,146,60,0.55) 0%, transparent 55%),
-    radial-gradient(ellipse at 20% 80%, rgba(220,38,38,0.35) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 100%, rgba(251,146,60,0.65) 0%, transparent 55%),
+    radial-gradient(ellipse at 20% 80%, rgba(220,38,38,0.40) 0%, transparent 50%),
     linear-gradient(180deg, #2a0a05 0%, #0d0302 100%);
+  position: relative;
+  animation: lava-pulse 4s ease-in-out infinite;
 }
+.grid-bg-lava::after {
+  content: "";
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(circle at 35% 90%, rgba(254,215,170,0.18) 0px, transparent 4px),
+    radial-gradient(circle at 75% 95%, rgba(254,178,138,0.16) 0px, transparent 3px),
+    radial-gradient(circle at 55% 80%, rgba(251,146,60,0.20) 0px, transparent 3.5px);
+  background-size: 110px 110px;
+  opacity: 0.85;
+}
+
+/* Profile frame badges — applied next to the player's username/HUD elements.
+   Each frame draws a subtle decorative border with a colored shimmer. */
+@keyframes frame-shimmer {
+  0%, 100% { filter: drop-shadow(0 0 2px currentColor); }
+  50%      { filter: drop-shadow(0 0 6px currentColor); }
+}
+.profile-frame-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  animation: frame-shimmer 2.4s ease-in-out infinite;
+  position: relative;
+}
+.profile-frame-badge::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0.4;
+}
+.profile-frame-amber   { color: #FCD34D; }
+.profile-frame-emerald { color: #6EE7B7; }
+.profile-frame-ruby    { color: #F87171; }
 

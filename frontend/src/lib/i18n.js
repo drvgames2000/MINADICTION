@@ -133,6 +133,7 @@ const DICT = {
     "auto.unlocked": "¡Auto-minado desbloqueado!",
     "auto.visit_tab": "Visita la pestaña Auto para automatizar.",
     "auto.lv_up": "{name} auto-minado Nv {lvl}",
+    "auto.hint": "Genera minerales cada 10s. Mejora para producir cantidades y rarezas mayores.",
 
     // ─── Hitos ──────────────────────────────────────────────
     "hitos.next": "Siguiente: {name}",
@@ -217,7 +218,7 @@ const DICT = {
     "offline.mined": "Minado mientras estabas fuera",
     "offline.total_units": "{n} minerales en total",
     "offline.total_xp": "+{n} XP",
-    "offline.rules": "Auto-mineros offline: ¼ velocidad, solo comunes, máx. 24 h. Sin afectar el tablero.",
+    "offline.rules": "Auto-mineros offline: ¼ velocidad, máx. 24 h. Producen los minerales y rarezas correspondientes a su nivel.",
     "offline.claim": "RECOGER Y CONTINUAR",
 
     // ─── Daily login streak ─────────────────────────────────
@@ -489,7 +490,7 @@ const DICT = {
     "offline.mined": "Mined while you were away",
     "offline.total_units": "{n} minerals total",
     "offline.total_xp": "+{n} XP",
-    "offline.rules": "Offline auto-miners: ¼ speed, common rarity only, max 24 h. Grid unaffected.",
+    "offline.rules": "Offline auto-miners: ¼ speed, max 24 h. Produce minerals and rarities matching their level.",
     "offline.claim": "CLAIM & CONTINUE",
 
     // ─── Daily login streak ─────────────────────────────────

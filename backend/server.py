@@ -93,8 +93,21 @@ MINERAL_XP = {
     "alexandrite": 1024, "blackopal": 2048,
 }
 
-# Auto-mine intervals per level (ms). Index = level-1. Mirrors AUTOMINE_LEVELS.
-AUTOMINE_INTERVAL_MS = [10000, 9000, 8000, 7000, 6000, 5000, 4000, 3000, 2000, 1000]
+# Auto-mine (v2): every 10s an autominer generates yields = [common, uncommon, rare, epic, legendary]
+# units for its mineral. Yields scale per level per the formula matching the frontend:
+#   common    = lvl
+#   uncommon  = max(0, lvl - 2)
+#   rare      = max(0, lvl - 4)
+#   epic      = max(0, lvl - 6)
+#   legendary = max(0, lvl - 8)
+AUTOMINE_INTERVAL_MS_V2 = 10000  # constant 10s for all levels in v2
+# rarity multipliers must mirror RARITY_MAP in gameConfig.js
+RARITY_MULTS = {"common": 1, "uncommon": 2, "rare": 5, "epic": 12, "legendary": 30}
+RARITY_ORDER_OFFLINE = ["common", "uncommon", "rare", "epic", "legendary"]
+
+def auto_yields(lvl: int):
+    return [lvl, max(0, lvl - 2), max(0, lvl - 4), max(0, lvl - 6), max(0, lvl - 8)]
+
 OFFLINE_SPEED_FACTOR = 0.25  # auto-miners run at 1/4 speed while the player is away.
 OFFLINE_MAX_HOURS = 24       # cap offline gains to 24 hours.
 
@@ -170,30 +183,36 @@ def _parse_iso(s: str) -> Optional[datetime]:
 
 
 def compute_offline_gains(state: dict) -> dict:
-    """Calculate inventory + XP gains while the player was offline.
+    """Calculate inventory + XP gains while the player was offline (auto-mine v2).
 
-    Rules (per user feedback):
-    - Auto-miners run at 1/4 of their normal speed offline.
+    Rules:
+    - Each autominer fires a "tick" every 10s. While offline they run at 1/4 speed
+      → one effective tick per 40 wall-clock seconds.
     - Capped at OFFLINE_MAX_HOURS of wall-clock time.
-    - Only common rarity (no rarity multiplier).
+    - Yields and rarity multipliers mirror the in-game model.
     - Does NOT touch the grid; pure inventory feed.
 
-    Returns dict { duration_secs, gains: {mineral_key: units}, total_units, total_xp }.
-    Empty `gains` means nothing accrued and the frontend should not show the modal.
+    Returns dict { duration_secs, gains: {mineral_key: units},
+                   rarity_gains: {mineral: {rarity: count}}, total_units, total_xp }.
     """
     last_seen = _parse_iso(state.get("last_seen_at")) or _parse_iso(state.get("updated_at"))
     if not last_seen:
-        return {"duration_secs": 0, "gains": {}, "total_units": 0, "total_xp": 0}
+        return {"duration_secs": 0, "gains": {}, "rarity_gains": {}, "total_units": 0, "total_xp": 0}
     now = datetime.now(timezone.utc)
     delta = (now - last_seen).total_seconds()
-    if delta < 60:  # ignore < 1 minute (rapid refreshes shouldn't grant anything)
-        return {"duration_secs": 0, "gains": {}, "total_units": 0, "total_xp": 0}
+    if delta < 60:
+        return {"duration_secs": 0, "gains": {}, "rarity_gains": {}, "total_units": 0, "total_xp": 0}
     capped = min(delta, OFFLINE_MAX_HOURS * 3600)
-    effective_ms = capped * 1000 * OFFLINE_SPEED_FACTOR  # 1/4 speed
+    # Effective elapsed time with the offline 1/4 throttle, expressed in ms.
+    effective_ms = capped * 1000 * OFFLINE_SPEED_FACTOR
+    ticks_per_miner = int(effective_ms // AUTOMINE_INTERVAL_MS_V2)
 
     automine = state.get("automine") or {}
     gains: Dict[str, int] = {}
+    rarity_gains: Dict[str, Dict[str, int]] = {}
     total_xp = 0
+    if ticks_per_miner <= 0:
+        return {"duration_secs": int(capped), "gains": {}, "rarity_gains": {}, "total_units": 0, "total_xp": 0}
     for mineral, level in automine.items():
         try:
             lvl = int(level)
@@ -201,16 +220,26 @@ def compute_offline_gains(state: dict) -> dict:
             continue
         if lvl <= 0 or mineral not in MINERAL_XP:
             continue
-        interval = AUTOMINE_INTERVAL_MS[min(lvl, len(AUTOMINE_INTERVAL_MS)) - 1]
-        units = int(effective_ms // interval)
-        if units <= 0:
-            continue
-        gains[mineral] = units
-        total_xp += units * MINERAL_XP[mineral]
+        yields = auto_yields(min(lvl, 10))
+        mineral_units = 0
+        mineral_rarities: Dict[str, int] = {}
+        for ridx, n in enumerate(yields):
+            if n <= 0:
+                continue
+            rid = RARITY_ORDER_OFFLINE[ridx]
+            count = n * ticks_per_miner
+            mult = RARITY_MULTS[rid]
+            mineral_units += count * mult
+            total_xp += count * mult * MINERAL_XP[mineral]
+            mineral_rarities[rid] = count
+        if mineral_units > 0:
+            gains[mineral] = mineral_units
+            rarity_gains[mineral] = mineral_rarities
     total_units = sum(gains.values())
     return {
         "duration_secs": int(capped),
         "gains": gains,
+        "rarity_gains": rarity_gains,
         "total_units": total_units,
         "total_xp": total_xp,
     }
@@ -226,19 +255,23 @@ def apply_offline_gains(state: dict, summary: dict) -> dict:
     progress = dict(state.get("mineral_progress") or {})
     stats = dict(state.get("stats") or {})
     rarity_mined = dict(stats.get("rarity_mined") or {})
+    rarity_gains = summary.get("rarity_gains") or {}
+    total_event_count = 0
     for k, units in summary["gains"].items():
         inv[k] = int(inv.get(k, 0) or 0) + int(units)
         progress[k] = int(progress.get(k, 0) or 0) + int(units)
-        rarity_mined["common"] = int(rarity_mined.get("common", 0) or 0) + int(units)
-    stats["total_mined"] = int(stats.get("total_mined", 0) or 0) + summary["total_units"]
+        # Accumulate per-rarity counts (auto-mine v2 produces multiple rarities)
+        for rid, count in (rarity_gains.get(k) or {}).items():
+            rarity_mined[rid] = int(rarity_mined.get(rid, 0) or 0) + int(count)
+            total_event_count += int(count)
+    # `total_mined` counts mining events (one per spawned item) — not units after rarity mult.
+    stats["total_mined"] = int(stats.get("total_mined", 0) or 0) + (total_event_count or summary["total_units"])
     stats["total_xp_earned"] = int(stats.get("total_xp_earned", 0) or 0) + summary["total_xp"]
     stats["rarity_mined"] = rarity_mined
     state["inventory"] = inv
     state["mineral_progress"] = progress
     state["stats"] = stats
     state["xp"] = int(state.get("xp", 0) or 0) + summary["total_xp"]
-    # NOTE: we deliberately do NOT recompute `level` here — the frontend recomputes it
-    # from xp on every render and writes the value back via PUT. Avoids double-source-of-truth.
     return state
 
 class GameStateIn(BaseModel):

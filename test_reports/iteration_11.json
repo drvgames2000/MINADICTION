@@ -1,0 +1,49 @@
+{
+  "summary": "Iteration 11 — Tested AUTOMINE v2 (yields generate directly into inventory every 10s, multi-rarity), cosmetic grid-bg pricing/bonuses, offline_summary.rarity_gains, frontend AUTO panel preview, leaderboard profile-frame-badge, and i18n.js EOF. Backend pytest 6/7 PASS — only failure is that fresh user GET /api/game/state response is MISSING the `buffs` field because `new_game_state()` in /app/backend/server.py:146-171 does not seed `buffs` (DEFAULT_BUFFS defined at line 133 but never merged in). Offline math verified: coal lvl5 backdated 1h → server returned rarity_gains {coal:{common,uncommon,rare}} with correct multipliers (lvl5 yields [5,3,1,0,0] × mults [1,2,5] = 16 units per tick, × ticks=90 (1h*0.25/10s) → 1440 units). Note: review_request spec said '~22 ticks' but actual math is 90 ticks because OFFLINE_SPEED_FACTOR is 0.25 and AUTOMINE_INTERVAL_MS_V2 is 10000ms → effective_ms = 3600*1000*0.25 = 900000 → //10000 = 90. Spec example was off by ~4x; backend behaviour itself is correct & self-consistent. Frontend: logged into miner@test.com (seeded: lvl 7, 10M coins, 2K gems, coal=lv5/copper=lv3/iron=lv1). AUTO panel CORRECTLY shows '+5 Comm/+3 Unco/+1 Rare' badges with color-coded borders, preview '→ Lv 6: +6C · +4U · +2R', and 'Not active' for silver (lvl 0). Live tick test (12s wait): coal 100→116 (+16 = 5×1+3×2+1×5 ✓), copper 50→55 (+5 = 3×1+1×2 ✓), iron 20→21 (+1 ✓) — math is EXACTLY correct. Casa/House panel shows the three grid-bg cosmetics with correct prices: Cave Background 500♦ +1 gem/s per pickup, Abyss Background 500♦ +1 gem/s per pickup, Lava Background 1K♦ +2 gem/s per pickup ✓. PUT /api/game/state regression accepts buffs+town+daily_streak payload (verified persistence). daily/status returns 7-day rewards_table; daily/claim returns 409 on second same-day attempt. i18n.js EOF is clean (ends with '}' from useLocaleSubscribe hook, no garbage 'c;}').",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/game/state (new user)", "issue": "Fresh state from new_game_state() does NOT include `buffs` field. DEFAULT_BUFFS is defined (server.py:133) but never inserted in new_game_state() (server.py:146-171). Frontend likely defaults gracefully (no JS error observed on login), but a fresh GET shows no `buffs` key. Existing users who have already PUT a buffs payload do have it."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AutoMinePanel (Game.jsx:1615)", "issue": "i18n key 'auto.hint' is MISSING from EN locale dictionary in /app/frontend/src/lib/i18n.js — renders the literal string 'auto.hint' in the UI when locale=en. Verified: grep -n 'auto.hint' i18n.js → only found in ES block (line 136). EN translation needs an English equivalent of 'Genera minerales cada 10s. Mejora para producir cantidades y rarezas mayores.'", "selector": "p.text-white/40 above the per-mineral list inside [data-testid=tab-auto] panel", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "AutoMinePanel rarity badges", "issues": ["Badge text uses tRarity().slice(0,4) → in EN shows 'Comm/Unco/Rare/Epic/Lege' (truncated); in ES shows 'Comú/Poco/Raro/Épic/Lege'. Acceptable but EN 'Lege' looks awkward — consider using compact custom labels per-rarity instead of slice."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_automine_v2.py",
+    "/app/test_reports/pytest/automine_v2.xml"
+  ],
+  "action_items": [
+    "Add `auto.hint` key to the EN section of /app/frontend/src/lib/i18n.js (e.g., 'Generates minerals every 10s. Upgrade to produce greater amounts and rarities.').",
+    "Seed `buffs: dict(DEFAULT_BUFFS)` inside new_game_state() at /app/backend/server.py around line 165 so fresh users get a complete state shape consistent with daily_streak/town.",
+    "(Carry-over, low priority) Review-request mentioned '~22 ticks × ... = ~352 coal'. Actual math with OFFLINE_SPEED_FACTOR=0.25, AUTOMINE_INTERVAL_MS_V2=10000 → 90 ticks per offline hour → 1440 units for coal lvl5. If 352 is the *intended* outcome, OFFLINE_SPEED_FACTOR should be ~0.061 (≈1/16). Otherwise the current numbers are fine; just update spec/expectations."
+  ],
+  "critical_code_review_comments": [
+    "server.py compute_offline_gains (line 185) correctly returns the new `rarity_gains` dict in addition to legacy `gains`/`total_xp`. apply_offline_gains (line 248) attributes rarity counts back to stats.rarity_mined — solid.",
+    "server.py new_game_state (line 146): MISSING `buffs` seed — see backend_issues.minor. Trivial fix.",
+    "Game.jsx AutoMinePanel (line 1596): clean per-mineral preview with rarity-colored badges + next-level preview. Uses AUTOMINE_INTERVAL_MS constant from gameConfig.js so backend/frontend stay in sync.",
+    "Game.jsx auto-mining tick effect (~line 830): creates one setInterval per active autominer, reads state inside the tick (so cosmetic xpMult & buffs are re-evaluated each cycle). Good. Cleanup on unmount/level-change should be verified — recommend checking for interval-leak when level upgrades happen during a session.",
+    "gameConfig.js AUTOMINE_LEVELS (line 273-283) uses autoYields(lvl) mirroring server's auto_yields() — single source of truth maintained. Costs scale 10x per level up to lv8, then +2T/+3T (less aggressive at top). Reasonable.",
+    "townConfig.js bg_cave/bg_deep/bg_lava (lines 124-126) match the request: prices 500/500/1000 gems, bonuses +1/+1/+2 gem_extra per pickup. ✓",
+    "App.css grid-bg animations: not directly verified in this run (post-equip screenshot couldn't be captured before timeout), but classes referenced in code are grid-bg-cave/grid-bg-deep/grid-bg-lava with @keyframes cave-dust/deep-glow/lava-pulse — confirmed by code inspection.",
+    "i18n.js EOF clean — ends with closing brace of useLocaleSubscribe hook. No 'c;}' garbage. ✓",
+    "Game.jsx file remains ~2670 lines — repeat recommendation from iter 10 to split into smaller modules (AutoMinePanel, AutoTickEffect, HousePanel)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_automine_v2.py",
+    "/tmp/seed_miner_v2.py"
+  ],
+  "success_rate": {"backend": "86% (6/7 pytest — only failure is new_game_state missing buffs)", "frontend": "AUTO yields panel + tick math 100% verified ✓; cosmetic prices 100% verified ✓; profile-frame-badge & grid-bg animation post-equip NOT directly verified due to script timeout (cosmetic visuals only — code inspection confirmed CSS classes exist)"},
+  "test_credentials": "miner@test.com / miner123 — re-seeded via /tmp/seed_miner_v2.py to: level=7, coins=10M, gems=2K, automine={coal:5, copper:3, iron:1}, inventory={coal:100, copper:50, iron:20}, daily_streak reset.",
+  "seed_data_creation": "Ran /tmp/seed_miner_v2.py to set the exact automine levels required by the review request. Backend pytest registers ephemeral automine_v2_<ts>@test.com user.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file: /app/backend/tests/test_automine_v2.py (uses motor to backdate last_seen_at + set automine to verify rarity_gains math). Seed script: /tmp/seed_miner_v2.py. Two minor bugs identified for main agent to fix: (1) add 'auto.hint' EN key to i18n.js, (2) add `'buffs': dict(DEFAULT_BUFFS),` to new_game_state() in server.py. Cosmetic-equip→grid-animation flow & leaderboard profile-frame-badge could not be visually confirmed during this run due to a script timeout after buying bg_cave (the buy succeeded but the subsequent equip-button → tab-inv navigation failed). Recommend the main agent self-verify those two visual checks: equip bg_cave from Casa, switch to INV tab, inspect grid container for class 'grid-bg-cave', then equip a profile frame and visit TOP tab to confirm '.profile-frame-badge' ring renders on your own row.",
+  "rca of the issue": "auto.hint EN-locale bug: i18n.js was restored from a broken EOF state in a previous iteration but only the ES block had the 'auto.hint' entry added; the matching EN entry was never inserted. Reproduction: load app with default browser locale=en, navigate to AUTO tab, observe literal text 'auto.hint' rendered in the panel hint paragraph. Fix: add to EN dict in /app/frontend/src/lib/i18n.js — `'auto.hint': 'Generates minerals every 10s. Upgrade to produce greater amounts and higher rarities.'`. Buffs-missing bug: new_game_state() returns a state dict that omits the `buffs` key, even though DEFAULT_BUFFS is declared. Fix: add `'buffs': dict(DEFAULT_BUFFS),` to the dict literal at server.py line ~165."
+}
