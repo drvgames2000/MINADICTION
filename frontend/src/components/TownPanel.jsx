@@ -1,13 +1,32 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { t as tr, tCfg, tMineral, getLocale } from "../lib/i18n";
 import { fmt, MINERALS } from "../lib/gameConfig";
-import { QUEST_POOL, pickDailyQuests, NPC_SHOP_POOL, pickNpcShop, SHOP_ROTATE_INTERVAL_MS, HOUSE_COSMETICS } from "../lib/townConfig";
+import {
+  QUEST_POOL, pickDailyQuests,
+  NPC_SHOP_POOL, pickNpcShop, SHOP_ROTATE_INTERVAL_MS,
+  HOUSE_COSMETICS,
+} from "../lib/townConfig";
 import { MineralIcon } from "./MineralIcon";
 import { toast } from "sonner";
 
 const POOL_BY_ID = Object.fromEntries(QUEST_POOL.map((q) => [q.id, q]));
-const NPC_BY_ID = Object.fromEntries(NPC_SHOP_POOL.map((o) => [o.id, o]));
+const NPC_BY_ID  = Object.fromEntries(NPC_SHOP_POOL.map((o) => [o.id, o]));
 const HOUSE_BY_ID = Object.fromEntries(HOUSE_COSMETICS.map((c) => [c.id, c]));
+
+const TIER_COLORS = {
+  easy:      { border: "border-green-400/40",   text: "text-green-300",   bg: "bg-green-500/10" },
+  medium:    { border: "border-cyan-400/40",    text: "text-cyan-300",    bg: "bg-cyan-500/10" },
+  hard:      { border: "border-purple-400/50",  text: "text-purple-300",  bg: "bg-purple-500/10" },
+  epic:      { border: "border-fuchsia-400/60", text: "text-fuchsia-300", bg: "bg-fuchsia-500/10" },
+  legendary: { border: "border-amber-300/70",   text: "text-amber-300",   bg: "bg-amber-500/10" },
+};
+const TIER_LABEL = {
+  easy: { es: "Fácil", en: "Easy" },
+  medium: { es: "Media", en: "Medium" },
+  hard: { es: "Difícil", en: "Hard" },
+  epic: { es: "Épica", en: "Epic" },
+  legendary: { es: "Legendaria", en: "Legendary" },
+};
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const epochHalfDay = () => Math.floor(Date.now() / SHOP_ROTATE_INTERVAL_MS);
@@ -24,20 +43,12 @@ function questProgress(quest, stats) {
   if (quest.goal_type === "total_xp_earned") {
     return Math.max(0, (stats.total_xp_earned || 0) - (snap.total_xp_earned || 0));
   }
-  if (quest.goal_type === "rare_or_above") {
-    const r = stats.rarity_mined || {};
-    const cur = (r.rare || 0) + (r.epic || 0) + (r.legendary || 0) + (r.mythic || 0) + (r.heroic || 0) + (r.divine || 0) + (r.ultimate || 0);
-    const s = snap.rarity_mined || {};
-    const old = (s.rare || 0) + (s.epic || 0) + (s.legendary || 0) + (s.mythic || 0) + (s.heroic || 0) + (s.divine || 0) + (s.ultimate || 0);
-    return Math.max(0, cur - old);
-  }
-  if (quest.goal_type === "epic_or_above") {
-    const r = stats.rarity_mined || {};
-    const cur = (r.epic || 0) + (r.legendary || 0) + (r.mythic || 0) + (r.heroic || 0) + (r.divine || 0) + (r.ultimate || 0);
-    const s = snap.rarity_mined || {};
-    const old = (s.epic || 0) + (s.legendary || 0) + (s.mythic || 0) + (s.heroic || 0) + (s.divine || 0) + (s.ultimate || 0);
-    return Math.max(0, cur - old);
-  }
+  const r = stats.rarity_mined || {};
+  const s = snap.rarity_mined || {};
+  const sumFrom = (keys) => keys.reduce((acc, k) => acc + (r[k] || 0) - (s[k] || 0), 0);
+  if (quest.goal_type === "rare_or_above")      return Math.max(0, sumFrom(["rare","epic","legendary","mythic","heroic","divine","ultimate"]));
+  if (quest.goal_type === "epic_or_above")      return Math.max(0, sumFrom(["epic","legendary","mythic","heroic","divine","ultimate"]));
+  if (quest.goal_type === "legendary_or_above") return Math.max(0, sumFrom(["legendary","mythic","heroic","divine","ultimate"]));
   return 0;
 }
 
@@ -60,15 +71,25 @@ function fmtCountdown(ms) {
 // QUESTS SUB-TAB
 // ─────────────────────────────────────────────────────────────────
 function QuestsTab({ state, setState, userId }) {
-  // Ensure quests are seeded for today
+  // Reseed quests when the date changes OR the stored quests don't match the
+  // current player level's eligible pool (e.g. after levelling up past a tier).
   useEffect(() => {
     if (!state) return;
     const today = todayStr();
     const cur = state.town || {};
-    if (cur.quests_date === today && Array.isArray(cur.quests) && cur.quests.length === 3) return;
-    const picked = pickDailyQuests(userId || "anon", today);
+    const playerLevel = state.level || 1;
+    const sameDate = cur.quests_date === today;
+    const validShape = Array.isArray(cur.quests) && cur.quests.length === 3;
+    // Re-seed if any current quest is no longer eligible for player's level
+    const allEligible = validShape && cur.quests.every((q) => {
+      const ref = POOL_BY_ID[q.id];
+      return ref && playerLevel >= ref.min_level;
+    });
+    if (sameDate && validShape && allEligible) return;
+    const picked = pickDailyQuests(userId || "anon", today, playerLevel);
     const seeded = picked.map((q) => ({
       id: q.id,
+      tier: q.tier,
       goal_type: q.goal_type,
       goal: q.goal,
       reward_kind: q.reward_kind,
@@ -80,9 +101,8 @@ function QuestsTab({ state, setState, userId }) {
       ...prev,
       town: { ...(prev.town || {}), quests_date: today, quests: seeded },
     }));
-  }, [state?.town?.quests_date, userId]);
+  }, [state?.town?.quests_date, userId, state?.level]);
 
-  // Tick for the countdown timer
   const [, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((x) => x + 1), 30000);
@@ -96,6 +116,7 @@ function QuestsTab({ state, setState, userId }) {
     return t.getTime() - d.getTime();
   };
   const cd = fmtCountdown(msToTomorrow());
+  const loc = getLocale();
 
   const claim = (qid) => {
     setState((prev) => {
@@ -110,7 +131,7 @@ function QuestsTab({ state, setState, userId }) {
         return prev;
       }
       list[idx] = { ...q, claimed: true };
-      const unit = q.reward_kind === "gems" ? "♦" : (getLocale() === "es" ? "monedas" : "coins");
+      const unit = q.reward_kind === "gems" ? "♦" : (loc === "es" ? "monedas" : "coins");
       toast.success(tr("town.quests.claim_toast", { n: q.reward, unit }));
       const updated = {
         ...prev,
@@ -135,13 +156,19 @@ function QuestsTab({ state, setState, userId }) {
         const cur = questProgress(q, state.stats || {});
         const pct = Math.min(100, (cur / q.goal) * 100);
         const ready = cur >= q.goal && !q.claimed;
+        const tierColor = TIER_COLORS[q.tier] || TIER_COLORS.easy;
         return (
-          <div key={q.id} className="border border-amber-300/20 bg-black/30 p-2 space-y-1" data-testid={`quest-${q.id}`}>
-            <div className="flex items-center justify-between">
-              <p className="font-mono text-[10.5px] uppercase tracking-wider text-amber-100">
-                {tCfg("quests", q.id, "name", q.id)}
-              </p>
-              <p className={`font-display text-[10px] font-black ${q.reward_kind === "gems" ? "text-cyan-300" : "text-amber-300"}`}>
+          <div key={q.id} className={`border ${tierColor.border} ${tierColor.bg} p-2 space-y-1`} data-testid={`quest-${q.id}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`px-1 py-0 border ${tierColor.border} ${tierColor.text} font-mono text-[8px] tracking-widest uppercase`}>
+                  {TIER_LABEL[q.tier]?.[loc] || q.tier}
+                </span>
+                <p className="font-mono text-[10.5px] uppercase tracking-wider text-amber-100 truncate">
+                  {tCfg("quests", q.id, "name", q.id)}
+                </p>
+              </div>
+              <p className={`font-display text-[10px] font-black ${q.reward_kind === "gems" ? "text-cyan-300" : "text-amber-300"} shrink-0`}>
                 +{fmt(q.reward)} {q.reward_kind === "gems" ? "♦" : "◆"}
               </p>
             </div>
@@ -178,10 +205,9 @@ function QuestsTab({ state, setState, userId }) {
 }
 
 // ─────────────────────────────────────────────────────────────────
-// NPC SHOP SUB-TAB
+// NPC SHOP (POTIONS) SUB-TAB
 // ─────────────────────────────────────────────────────────────────
 function NpcShopTab({ state, setState }) {
-  // Seed shop if not present or expired
   useEffect(() => {
     if (!state) return;
     const now = Date.now();
@@ -210,6 +236,31 @@ function NpcShopTab({ state, setState }) {
   };
   const cd = fmtCountdown(msLeft());
 
+  // Convert a potion buy into a buff activation. If the same buff is already
+  // active, EXTEND its duration; if a higher multiplier is active, do not
+  // downgrade it (keep the better one but still extend the time).
+  const applyPotion = (cfg, prev) => {
+    const buffs = { ...(prev.buffs || {}) };
+    const now = Date.now();
+    if (cfg.kind === "buff_rarity") {
+      const cur = buffs.rarity || { until: 0, tier_bonus: 0 };
+      const baseUntil = Math.max(cur.until || 0, now);
+      buffs.rarity = {
+        until: baseUntil + cfg.payload.duration_ms,
+        tier_bonus: Math.max(cur.tier_bonus || 0, cfg.payload.rarity_tier_bonus || 1),
+      };
+    } else {
+      const kindKey = cfg.kind === "buff_xp" ? "xp" : cfg.kind === "buff_gold" ? "gold" : "spawn";
+      const cur = buffs[kindKey] || { until: 0, mult: 1 };
+      const baseUntil = Math.max(cur.until || 0, now);
+      buffs[kindKey] = {
+        until: baseUntil + cfg.payload.duration_ms,
+        mult: Math.max(cur.mult || 1, cfg.payload.mult || 2),
+      };
+    }
+    return buffs;
+  };
+
   const buy = (slot) => {
     setState((prev) => {
       const list = (prev.town?.shop || []).slice();
@@ -217,25 +268,16 @@ function NpcShopTab({ state, setState }) {
       if (!offer || offer.bought) return prev;
       const cfg = NPC_BY_ID[offer.id];
       if (!cfg) return prev;
-      // Check funds
+      if (cfg.price_kind === "gems" && (prev.gems || 0) < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
       if (cfg.price_kind === "coins" && (prev.coins || 0) < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
-      if (cfg.price_kind === "gems"  && (prev.gems  || 0) < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
-      // Apply
-      const updated = { ...prev };
-      if (cfg.price_kind === "coins") updated.coins = (prev.coins || 0) - cfg.price;
-      else updated.gems = (prev.gems || 0) - cfg.price;
-      if (cfg.kind === "gems_for_coins") updated.gems = (updated.gems || 0) + (cfg.payload.gems || 0);
-      else if (cfg.kind === "coins_for_gems") updated.coins = (updated.coins || 0) + (cfg.payload.coins || 0);
-      else if (cfg.kind === "xp_pack") updated.xp = (prev.xp || 0) + (cfg.payload.xp || 0);
-      else if (cfg.kind === "mineral_bundle") {
-        const mk = cfg.payload.mineral;
-        const qty = cfg.payload.qty;
-        updated.inventory = { ...(prev.inventory || {}), [mk]: (prev.inventory?.[mk] || 0) + qty };
-      }
+      const newBuffs = applyPotion(cfg, prev);
       list[slot] = { ...offer, bought: true };
-      updated.town = { ...(prev.town || {}), shop: list };
-      toast.success(tr("town.shop.buy_toast"));
-      return updated;
+      const minutes = Math.round(cfg.payload.duration_ms / 60000);
+      toast.success(tr("town.shop.activated", { name: tCfg("npc_offers", offer.id, "name", offer.id), m: minutes }));
+      const next = { ...prev, buffs: newBuffs, town: { ...(prev.town || {}), shop: list } };
+      if (cfg.price_kind === "gems") next.gems = (prev.gems || 0) - cfg.price;
+      else next.coins = (prev.coins || 0) - cfg.price;
+      return next;
     });
   };
 
@@ -253,15 +295,16 @@ function NpcShopTab({ state, setState }) {
           const canAfford = isGemPrice ? (state.gems || 0) >= cfg.price : (state.coins || 0) >= cfg.price;
           const priceIcon = isGemPrice ? "♦" : "◆";
           return (
-            <div key={offer.slot} className={`border p-1.5 space-y-1 ${offer.bought ? "border-white/10 opacity-50" : "border-cyan-300/30 bg-black/30"}`} data-testid={`npc-offer-${offer.slot}`}>
+            <div
+              key={offer.slot}
+              className={`border p-1.5 space-y-1 ${offer.bought ? "border-white/10 opacity-50" : "border-cyan-300/30 bg-black/30"}`}
+              data-testid={`npc-offer-${offer.slot}`}
+            >
               <p className="font-mono text-[10px] uppercase tracking-wider text-cyan-100 truncate">
                 {tCfg("npc_offers", offer.id, "name", offer.id)}
               </p>
-              <p className="font-mono text-[8.5px] text-white/50 leading-snug min-h-[20px]">
-                {cfg.kind === "gems_for_coins" && `+${cfg.payload.gems} ♦`}
-                {cfg.kind === "coins_for_gems" && `+${fmt(cfg.payload.coins)} ◆`}
-                {cfg.kind === "xp_pack" && `+${fmt(cfg.payload.xp)} XP`}
-                {cfg.kind === "mineral_bundle" && `+${cfg.payload.qty} × ${tMineral(cfg.payload.mineral)}`}
+              <p className="font-mono text-[8.5px] text-white/55 leading-snug min-h-[26px]">
+                {tCfg("npc_offers", offer.id, "desc", "")}
               </p>
               <button
                 onClick={() => buy(offer.slot)}
@@ -297,14 +340,18 @@ function HouseTab({ state, setState }) {
       const cfg = HOUSE_BY_ID[cid];
       if (!cfg) return prev;
       if (prev.town?.house?.[cid]) return prev;
-      if ((prev.coins || 0) < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
+      const isGem = cfg.price_kind === "gems";
+      if (isGem && (prev.gems || 0) < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
+      if (!isGem && (prev.coins || 0) < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
       const label = getLocale() === "es" ? cfg.label_es : cfg.label_en;
       toast.success(tr("town.house.buy_toast", { name: label }));
-      return {
+      const next = {
         ...prev,
-        coins: (prev.coins || 0) - cfg.price,
         town: { ...(prev.town || {}), house: { ...(prev.town?.house || {}), [cid]: true } },
       };
+      if (isGem) next.gems = (prev.gems || 0) - cfg.price;
+      else next.coins = (prev.coins || 0) - cfg.price;
+      return next;
     });
   };
 
@@ -327,6 +374,13 @@ function HouseTab({ state, setState }) {
     });
   };
 
+  const bonusLabel = (cfg) => {
+    if (cfg.bonus_kind === "xp_pct")    return tr("town.house.bonus_xp",   { n: cfg.bonus });
+    if (cfg.bonus_kind === "gold_pct")  return tr("town.house.bonus_gold", { n: cfg.bonus });
+    if (cfg.bonus_kind === "gem_extra") return tr("town.house.bonus_gem",  { n: cfg.bonus });
+    return "";
+  };
+
   return (
     <div className="space-y-2" data-testid="town-house-panel">
       <p className="font-mono text-[10px] text-white/40">{tr("town.house.hint")}</p>
@@ -334,32 +388,39 @@ function HouseTab({ state, setState }) {
         {HOUSE_COSMETICS.map((cfg) => {
           const has = !!owned[cfg.id];
           const isEquipped = equipped[cfg.kind] === cfg.id;
-          const canAfford = (state.coins || 0) >= cfg.price;
+          const isGem = cfg.price_kind === "gems";
+          const canAfford = isGem ? (state.gems || 0) >= cfg.price : (state.coins || 0) >= cfg.price;
           return (
             <div
               key={cfg.id}
               className={`border p-1.5 space-y-1 ${
-                isEquipped ? "border-fuchsia-300/70 bg-fuchsia-500/10" :
-                has ? "border-amber-300/60 bg-amber-300/5" : "border-white/15 bg-black/30"
+                isEquipped ? "border-fuchsia-300/70 bg-fuchsia-500/10"
+                : has ? "border-amber-300/60 bg-amber-300/5"
+                : isGem ? "border-cyan-400/30 bg-cyan-950/15"
+                : "border-white/15 bg-black/30"
               }`}
               data-testid={`house-${cfg.id}`}
             >
               <p className="font-mono text-[10px] uppercase tracking-wider text-amber-100 truncate">
                 {tCfg("house", cfg.id, "name", cfg.id)}
               </p>
-              <p className="font-mono text-[8.5px] text-white/40">{cfg.kind.replace(/_/g, " ")}</p>
+              <p className={`font-mono text-[9px] font-bold ${has ? "text-green-300" : "text-amber-200/80"}`}>
+                {bonusLabel(cfg)}
+              </p>
               {!has ? (
                 <button
                   onClick={() => buy(cfg.id)}
                   disabled={!canAfford}
                   className={`w-full py-1 border font-mono text-[9px] tracking-widest ${
                     canAfford
-                      ? "border-amber-300 bg-amber-300/10 text-amber-100 hover:bg-amber-300 hover:text-black"
+                      ? isGem
+                        ? "border-cyan-300 bg-cyan-300/10 text-cyan-100 hover:bg-cyan-300 hover:text-black"
+                        : "border-amber-300 bg-amber-300/10 text-amber-100 hover:bg-amber-300 hover:text-black"
                       : "border-white/15 text-white/30 cursor-not-allowed"
                   }`}
                   data-testid={`house-buy-${cfg.id}`}
                 >
-                  {`${fmt(cfg.price)} ◆`}
+                  {`${fmt(cfg.price)} ${isGem ? "♦" : "◆"}`}
                 </button>
               ) : (
                 <button

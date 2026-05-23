@@ -117,6 +117,12 @@ DEFAULT_TOWN = {
     "house": {},           # { cosmetic_id: True }
     "equipped": {"profile_frame": None, "pickaxe_skin": None, "grid_bg": None},
 }
+DEFAULT_BUFFS = {
+    "xp":     {"until": 0, "mult": 1},
+    "gold":   {"until": 0, "mult": 1},
+    "spawn":  {"until": 0, "mult": 1},
+    "rarity": {"until": 0, "tier_bonus": 0},
+}
 DEFAULT_STATS = {
     "total_mined": 0,
     "total_xp_earned": 0,
@@ -256,6 +262,7 @@ class GameStateIn(BaseModel):
     gem_mine_state: dict = {}  # { tray: int, last_gen_at: iso }
     daily_streak: dict = {}
     town: dict = {}
+    buffs: dict = {}
 
 # ----------------- Auth Routes -----------------
 @api_router.post("/auth/register", response_model=AuthResp)

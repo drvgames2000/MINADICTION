@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, memo } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
@@ -7,6 +7,7 @@ import * as admob from "../lib/admob";
 import { OfflineSummaryModal } from "../components/OfflineSummaryModal";
 import { DailyStreakModal } from "../components/DailyStreakModal";
 import { TownPanel } from "../components/TownPanel";
+import { cosmeticBonuses, isBuffActive, buffMult, buffRarityTierBonus, HOUSE_COSMETICS } from "../lib/townConfig";
 import { t as tr, getLocale, setLocale, useLocale, tMineral, tRarity, tCfg } from "../lib/i18n";
 import { setSfxVolume, getSfxVolume, setMuted, getMuted } from "../lib/audio";
 import {
@@ -57,6 +58,41 @@ const RIGHT_TABS = [
 
 function emptyGrid() { return new Array(TOTAL_CELLS).fill(null); }
 
+// Memoised individual grid cell.
+// Re-renders ONLY when its own data changes (cell content, striking ray, automine flag,
+// icon size). All other state-tick re-renders of the parent Game component are skipped
+// thanks to React.memo's shallow prop compare. Critical for keeping pointermove fluid
+// when the grid fills up with minerals over time — without this each spawn-tick of the
+// game re-renders all 225 cells.
+const GridCell = memo(function GridCell({ idx, x, y, cell, iconSize, gemIconSize, isStriking, isAutomined, onMineEvent }) {
+  return (
+    <button
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (cell) onMineEvent(idx, e);
+      }}
+      className={`relative flex items-center justify-center border border-white/[0.04] cell-dirt ${
+        cell ? "cell-active cursor-pointer" : ""
+      }`}
+      data-testid={`grid-cell-${x}-${y}`}
+    >
+      {cell && cell.kind !== "gem" && (
+        <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
+          <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={iconSize} />
+          <SpawnFlourish rarity={cell.rarity} />
+          {isAutomined && <span className="automine-dot" />}
+        </div>
+      )}
+      {cell && cell.kind === "gem" && (
+        <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
+          <GemMark size={gemIconSize} />
+        </div>
+      )}
+      {isStriking && <span className="ray-strike" />}
+    </button>
+  );
+});
+
 function ensureFields(state) {
   const xp = state.xp || 0;
   const u = state.upgrades || {};
@@ -101,6 +137,12 @@ function ensureFields(state) {
         equipped: { profile_frame: null, pickaxe_skin: null, grid_bg: null, ...(t.equipped || {}) },
       };
     })(),
+    buffs: {
+      xp:     { until: 0, mult: 1, ...((state.buffs || {}).xp || {}) },
+      gold:   { until: 0, mult: 1, ...((state.buffs || {}).gold || {}) },
+      spawn:  { until: 0, mult: 1, ...((state.buffs || {}).spawn || {}) },
+      rarity: { until: 0, tier_bonus: 0, ...((state.buffs || {}).rarity || {}) },
+    },
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -404,6 +446,9 @@ export default function Game() {
         const boost = SKILLS.prisa_minera.effectAt(pmLvl); // e.g. 0.5 at lvl5
         interval = Math.max(50, interval / (1 + boost));
       }
+      // Spawn-speed potion buff (NPC potion): divide interval by buff multiplier
+      const spawnBuff = buffMult(s, "spawn");
+      if (spawnBuff > 1) interval = Math.max(50, interval / spawnBuff);
       timeoutId = setTimeout(() => {
         const cur = stateRef.current;
         if (!cur) { scheduleNext(); return; }
@@ -447,6 +492,16 @@ export default function Game() {
               }
             }
           }
+          // Rarity-boost potion: bumps the spawned rarity by `tier_bonus` tiers, capped
+          // by the mineral's unlocked milestones. Stacks on top of Hitomanía.
+          const rarityBonus = buffRarityTierBonus(cur);
+          if (rarityBonus > 0) {
+            const order = RARITIES.map((r) => r.id);
+            const curIx = order.indexOf(rarityKey);
+            const maxIx = unlockedMilestones(cur.mineral_progress[mineralKey] || 0);
+            const target = Math.min(curIx + rarityBonus, maxIx);
+            if (target > curIx) rarityKey = order[target];
+          }
           ng[idx] = { mineral: mineralKey, rarity: rarityKey, spawnedAt: Date.now() };
           return ng;
         });
@@ -486,7 +541,13 @@ export default function Game() {
       if (sparkX != null && sparkY != null) {
         setSparks((s) => [...s, makeSpark(sparkX, sparkY, "#22D3EE")]);
       }
-      setState((prev) => prev ? { ...prev, gems: (prev.gems || 0) + 1 } : prev);
+      // Cosmetic gem bonus: +1/2/3 extra gems on every pickup if a bg cosmetic is owned.
+      setState((prev) => {
+        if (!prev) return prev;
+        const { gemExtra } = cosmeticBonuses(prev);
+        const total = 1 + gemExtra;
+        return { ...prev, gems: (prev.gems || 0) + total };
+      });
       toast.success(tr("gem.collected"));
       return;
     }
@@ -533,13 +594,16 @@ export default function Game() {
     // ~10-15ms off perceived latency on fast drags.
     queueMicrotask(() => setState((prev) => {
       if (!prev) return prev;
+      // Cosmetic bonuses + active buffs (XP only — gold is applied on sell + money_pickaxe below)
+      const { xpMult: cosmeticXpMult, goldMult: cosmeticGoldMult } = cosmeticBonuses(prev);
+      const xpBuffMult = buffMult(prev, "xp");
       // Apply XP relic multiplier (Knowledge Helmet) AND Super Value skill multiplier (manual only)
       const xpRelicMult = relicXpMultiplier(prev);
       const sv = skillTimersRef.current.super_value;
       const svLvl = prev.skills?.super_value || 0;
       const svActive = !byAuto && svLvl > 0 && Date.now() < sv.activeUntil;
       const svMult = svActive ? SKILLS.super_value.effectAt(svLvl) : 1; // 2, 3, ...
-      const xpGain = Math.round(baseXpGain * xpRelicMult * svMult);
+      const xpGain = Math.round(baseXpGain * xpRelicMult * svMult * cosmeticXpMult * xpBuffMult);
       // Super Value also doubles/triples milestone progress on manual mining
       const progressGain = yieldAmt * svMult;
       const prevProgress = prev.mineral_progress[mineralKey] || 0;
@@ -616,9 +680,11 @@ export default function Game() {
         stats: newStats,
       };
       // Pico de Dinero — 10% chance per mine (manual or auto) to drop +lvl extra coins.
+      // Cosmetic gold bonus applies to the bonus drop.
       const mpLvl = prev.upgrades?.money_pickaxe || 0;
       if (mpLvl > 0 && Math.random() < SHOP_UPGRADES.money_pickaxe.chance()) {
-        const bonus = SHOP_UPGRADES.money_pickaxe.bonus(mpLvl);
+        const goldBuffMult = buffMult(prev, "gold");
+        const bonus = Math.round(SHOP_UPGRADES.money_pickaxe.bonus(mpLvl) * cosmeticGoldMult * goldBuffMult);
         next.coins = (prev.coins || 0) + bonus;
         next.stats = { ...next.stats, total_coins_earned: (next.stats.total_coins_earned || 0) + bonus };
       }
@@ -820,12 +886,16 @@ export default function Game() {
         return prev;
       }
       const earned = computeSellPrice(prev, key, sellN);
-      toast.success(tr("market.sold", { n: fmt(sellN), name: tMineral(key) }), { description: tr("market.coins_earned", { n: fmt(earned) }) });
+      // Apply cosmetic gold bonus + gold-buff multiplier to the sale.
+      const { goldMult } = cosmeticBonuses(prev);
+      const goldBuffMult = buffMult(prev, "gold");
+      const finalEarned = Math.round(earned * goldMult * goldBuffMult);
+      toast.success(tr("market.sold", { n: fmt(sellN), name: tMineral(key) }), { description: tr("market.coins_earned", { n: fmt(finalEarned) }) });
       return {
         ...prev,
-        coins: prev.coins + earned,
+        coins: prev.coins + finalEarned,
         inventory: { ...prev.inventory, [key]: (prev.inventory[key] || 0) - sellN },
-        stats: { ...prev.stats, total_coins_earned: prev.stats.total_coins_earned + earned },
+        stats: { ...prev.stats, total_coins_earned: prev.stats.total_coins_earned + finalEarned },
       };
     });
   };
@@ -847,12 +917,15 @@ export default function Game() {
         toast.error(tr("market.nothing"));
         return prev;
       }
-      toast.success(tr("market.sold_all"), { description: tr("market.coins_earned", { n: fmt(total) }) });
+      const { goldMult } = cosmeticBonuses(prev);
+      const goldBuffMult = buffMult(prev, "gold");
+      const finalTotal = Math.round(total * goldMult * goldBuffMult);
+      toast.success(tr("market.sold_all"), { description: tr("market.coins_earned", { n: fmt(finalTotal) }) });
       return {
         ...prev,
-        coins: prev.coins + total,
+        coins: prev.coins + finalTotal,
         inventory: newInv,
-        stats: { ...prev.stats, total_coins_earned: prev.stats.total_coins_earned + total },
+        stats: { ...prev.stats, total_coins_earned: prev.stats.total_coins_earned + finalTotal },
       };
     });
   }, []);
@@ -1168,6 +1241,11 @@ export default function Game() {
         {/* 3 · ACTIVE-SKILLS BAR (small, just above mini-inventory) */}
         <SkillsActionBar state={state} onActivate={activateSkill} timers={skillTimersRef.current} tick={skillTick} />
 
+        {/* 3.5 · ACTIVE POTION BUFFS — renders a thin chip row only when at
+             least one buff is currently active. Uses skillTick (500ms) to
+             refresh the remaining-time labels without re-rendering the grid. */}
+        <ActiveBuffsBar state={state} tick={skillTick} />
+
         {/* 4 · MINI INVENTORY STRIP (very thin, horizontal scroll of mineral count chips) */}
         <div
           className="shrink-0 border-b border-amber-300/15 bg-black/60 overflow-x-auto"
@@ -1276,43 +1354,71 @@ export default function Game() {
             data-testid="mining-grid"
             onPointerMove={onGridPointerMove}
           >
-            {grid.map((cell, i) => {
-              const x = i % GRID_SIZE;
-              const y = Math.floor(i / GRID_SIZE);
-              const isStriking = rayStrikes.find((r) => r.cellIdx === i);
-              return (
-                <button
-                  key={i}
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    if (cell) onMineEvent(i, e);
-                  }}
-                  className={`relative flex items-center justify-center border border-white/[0.04] cell-dirt ${
-                    cell ? "cell-active cursor-pointer" : ""
-                  }`}
-                  data-testid={`grid-cell-${x}-${y}`}
-                >
-                  {cell && cell.kind !== "gem" && (
-                    <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
-                      <MineralIcon mineral={cell.mineral} rarity={cell.rarity} size={Math.max(10, Math.floor(gridSize / GRID_SIZE * 0.6))} />
-                      <SpawnFlourish rarity={cell.rarity} />
-                      {state.automine[cell.mineral] > 0 && <span className="automine-dot" />}
-                    </div>
-                  )}
-                  {cell && cell.kind === "gem" && (
-                    <div className="cell-spawn-anim w-full h-full flex items-center justify-center relative">
-                      <GemMark size={Math.max(10, Math.floor(gridSize / GRID_SIZE * 0.72))} />
-                    </div>
-                  )}
-                  {isStriking && <span className="ray-strike" />}
-                </button>
-              );
-            })}
+            {(() => {
+              const iconSize = Math.max(10, Math.floor(gridSize / GRID_SIZE * 0.6));
+              const gemIconSize = Math.max(10, Math.floor(gridSize / GRID_SIZE * 0.72));
+              const strikingSet = new Set(rayStrikes.map((r) => r.cellIdx));
+              return grid.map((cell, i) => {
+                const x = i % GRID_SIZE;
+                const y = Math.floor(i / GRID_SIZE);
+                const isStriking = strikingSet.has(i);
+                const isAutomined = !!(cell && cell.kind !== "gem" && state.automine[cell.mineral] > 0);
+                return (
+                  <GridCell
+                    key={i}
+                    idx={i}
+                    x={x}
+                    y={y}
+                    cell={cell}
+                    iconSize={iconSize}
+                    gemIconSize={gemIconSize}
+                    isStriking={isStriking}
+                    isAutomined={isAutomined}
+                    onMineEvent={onMineEvent}
+                  />
+                );
+              });
+            })()}
           </div>
             );
           })()}
         </main>
       </div>
+    </div>
+  );
+}
+
+// Active potion buffs HUD chip — only renders if at least one buff is live.
+// Uses the parent's `skillTick` so it refreshes labels without forcing a grid
+// re-render. Each chip shows the buff kind + remaining minutes.
+function ActiveBuffsBar({ state, tick }) {
+  // tick is consumed only to force this component to re-render every 500ms.
+  void tick;
+  const now = Date.now();
+  const b = state?.buffs || {};
+  const chips = [];
+  if ((b.xp?.until || 0) > now)     chips.push({ id: "xp",     label: tr("buffs.xp",     { m: b.xp.mult || 2 }),     mLeft: Math.ceil((b.xp.until - now)     / 60000), color: "text-amber-300 border-amber-300/60 bg-amber-500/10" });
+  if ((b.gold?.until || 0) > now)   chips.push({ id: "gold",   label: tr("buffs.gold",   { m: b.gold.mult || 2 }),   mLeft: Math.ceil((b.gold.until - now)   / 60000), color: "text-yellow-300 border-yellow-300/60 bg-yellow-500/10" });
+  if ((b.spawn?.until || 0) > now)  chips.push({ id: "spawn",  label: tr("buffs.spawn",  { m: b.spawn.mult || 2 }),  mLeft: Math.ceil((b.spawn.until - now)  / 60000), color: "text-cyan-300 border-cyan-300/60 bg-cyan-500/10" });
+  if ((b.rarity?.until || 0) > now) chips.push({ id: "rarity", label: tr("buffs.rarity", { n: b.rarity.tier_bonus || 1 }), mLeft: Math.ceil((b.rarity.until - now) / 60000), color: "text-fuchsia-300 border-fuchsia-300/60 bg-fuchsia-500/10" });
+  if (chips.length === 0) return null;
+  return (
+    <div
+      className="shrink-0 border-b border-amber-300/15 bg-black/50 px-1.5 py-1 flex items-center gap-1.5 overflow-x-auto"
+      data-testid="active-buffs-bar"
+    >
+      <span className="font-mono text-[8px] text-white/40 tracking-widest shrink-0">{tr("buffs.active")}</span>
+      {chips.map((c) => (
+        <div
+          key={c.id}
+          className={`flex items-center gap-1 px-1.5 py-0.5 border font-mono text-[9px] tracking-wider ${c.color} shrink-0`}
+          data-testid={`buff-${c.id}`}
+        >
+          <span>{c.label}</span>
+          <span className="opacity-60">·</span>
+          <span>{tr("buffs.min_left", { m: c.mLeft })}</span>
+        </div>
+      ))}
     </div>
   );
 }

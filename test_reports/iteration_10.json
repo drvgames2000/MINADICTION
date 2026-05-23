@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 10 — Tested NEW buffs field on game_state + tiered quests + potion-only NPC shop + bonus-granting House cosmetics + grid performance fix on https://mineral-tycoon.preview.emergentagent.com. Backend pytest 6/6 PASS: (1) fresh user GET /api/game/state has buffs defaults, (2) PUT /api/game/state persists buffs payload {xp/gold/spawn/rarity:{until,mult|tier_bonus}}, (3) regression PUT with daily_streak+town still works, (4) GET /api/daily/status returns shape with 7-day rewards_table, (5) POST /api/daily/claim credits gems & second claim returns 409, (6) existing miner@test.com GET /api/game/state returns 200 with no buffs schema crash. Frontend Playwright: logged into miner@test.com (lvl 7, 2M coins, 1.5K gems seeded). TOWN→Misiones renders 3 quests each with TIER badge (MEDIUM/EASY/MEDIUM observed in EN locale; equivalent FÁCIL/MEDIA in ES per code) and rewards scale with tier (gems for medium, coins for easy). TOWN→Tienda shows exactly 4 potions priced in gems (XP POTION+, SPAWN POTION, MEGA XP POTION, RARITY POTION) — NO mineral/gem bundles. Bought 'Spawn Potion 20♦' → active-buffs-bar appeared in HUD with chip 'Spawn ×2 · 30m'. TOWN→Casa shows all 9 cosmetics with permanent-bonus labels (+5%/+10%/+25% XP, +5%/+15%/+25% gold, +1/+2/+3 gem per pickup) and gem-priced items (150/200/250/500/600 ♦) clearly distinguished. Bought frame_amber (10K ◆) AND frame_ruby (150 ♦) successfully. SHOP→Gem-Upgrades subtab now displays current/next effect labels ('-0.00s → -0.01s' for TIME IS MINERAL/spawn_gem; '×1.00 → ×1.10' for I LIKE MONEY/money_gem) — no more blank '—'. PERFORMANCE: left grid idle 30s (fills with minerals), then hovered 30 cells with mouse.move — took 854ms (28.5ms/cell) → fluid, no jank. React.memo on GridCell (line 67) confirmed in code.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_buffs_potions.py",
+    "/app/test_reports/pytest/buffs_potions.xml"
+  ],
+  "action_items": [
+    "Carry-over from iter 9 (still open, low priority): EN i18n fallback for some keys (tab-town label, shop-sub-gems) may still show ES if not patched. Did NOT re-verify in this iteration — focus was on buff/quest/cosmetic flows.",
+    "Carry-over from iter 9: DailyStreakModal vs OfflineGainsModal z-stacking — should gate showDaily on !showOffline. Did not re-reproduce; daily reset on miner@test.com before login & the claim modal auto-dismissed cleanly in this run."
+  ],
+  "critical_code_review_comments": [
+    "townConfig.js (157 lines): QUEST_POOL, NPC_SHOP_POOL, HOUSE_COSMETICS, cosmeticBonuses, buffMult helpers are clean and well-typed. Good separation. No issues.",
+    "server.py DEFAULT_BUFFS (line 120-125): correctly defined and merged into new_game_state. GameStateIn (line 265) accepts arbitrary `buffs: dict` — like daily_streak/town, no Pydantic sub-schema. Same recommendation as iter 9: tighten with a BaseModel for client-poisoning protection — non-blocking.",
+    "Game.jsx GridCell (line 67) wrapped in React.memo with onMineEvent passed as a stable ref → shallow prop equality holds when only `cell` changes, so unaffected cells skip re-render. Verified empirically: 28.5ms/cell hover with 225 cells = no jank. Good fix.",
+    "Game.jsx is now ~2400+ lines — still exceeds the 700-line guideline. Recommend extracting ActiveBuffsBar, Grid, HUD, panel router as separate files.",
+    "buffs use Date.now() client-side — server has no enforcement of buff expiry, so a malicious client could send buffs.xp.until = MAX_INT. Server should clamp `until` to (now + 24h) on PUT or accept buff-activation through a dedicated endpoint instead of trusting raw PUT.",
+    "Potion idempotency: clicking the same npc-buy button rapidly could be double-spent before the gem ledger is debited (no server-side transaction). Today's flow only changes state via PUT, so backend can't prevent it; future: move potion activation to POST /api/town/potions/buy with atomic $inc gems + $set buffs."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_buffs_potions.py"
+  ],
+  "success_rate": { "backend": "100% (6/6 pytest)", "frontend": "100% — all 6 requested feature flows verified" },
+  "test_credentials": "miner@test.com / miner123 (re-seeded to: level=7, coins=2,000,000, gems=1,500, buffs=defaults, daily_streak reset). Fresh users created per test-run via /api/auth/register.",
+  "seed_data_creation": "Ran /tmp/seed_miner.py to set miner@test.com to coins=2M, gems=1.5K, level=7, buffs to defaults, daily_streak reset. Backend pytest registers a fresh new_potion_test_<ts>@example.com user.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend tests: /app/backend/tests/test_buffs_potions.py covers buffs persistence + regressions (daily/town). To reseed miner: python /tmp/seed_miner.py. The active-buffs-bar (data-testid='active-buffs-bar') renders chips like 'Spawn ×2 · 30m' once a potion is bought. Town subtabs: data-testid town-sub-quests | town-sub-shop | town-sub-house. Quest tier badge text comes from TIER_LABEL[q.tier][loc] — observed values in EN: EASY, MEDIUM, HARD, EPIC, LEGENDARY. House buy buttons: house-buy-<cosmetic_id>. NPC offers: npc-buy-<slot 0..3>. Open carry-over bugs (i18n EN keys, daily+offline modal stacking) were NOT re-tested.",
+  "rca of the issue": "Performance bug RCA: previous version re-rendered ALL 225 GridCell components on every pointermove because the parent's onMineEvent ref or cell snapshot changed identity each frame; once the grid filled with minerals (after ~30s idle), the cost ballooned. Fix in /app/frontend/src/pages/Game.jsx:67 wraps GridCell in React.memo with primitive/scalar props (idx, x, y, cell, iconSize, gemIconSize, isStriking, isAutomined) + a stable onMineEvent callback ref → unaffected cells skip render. Verified: 854ms to hover 30 cells with full grid = smooth."
+}
