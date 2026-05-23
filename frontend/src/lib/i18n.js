@@ -260,6 +260,10 @@ const DICT = {
     "town.house.hint": "Colecciona cosméticos con monedas. (Aplicaciones visuales próximamente.)",
     "town.house.owned": "POSEÍDO",
     "town.house.buy_toast": "{name} desbloqueado",
+    "town.house.equip": "EQUIPAR",
+    "town.house.equipped": "EQUIPADO",
+    "town.house.equip_toast": "{name} equipado",
+    "town.house.unequipped": "Cosmético quitado",
 
     // ─── Gem upgrades (in shop sub-tab) ─────────────────────
     "shop.gem_upgrades": "MEJORAS ♦",
@@ -518,6 +522,10 @@ const DICT = {
     "town.house.hint": "Collect cosmetics with coins. (Visual applications coming soon.)",
     "town.house.owned": "OWNED",
     "town.house.buy_toast": "{name} unlocked",
+    "town.house.equip": "EQUIP",
+    "town.house.equipped": "EQUIPPED",
+    "town.house.equip_toast": "{name} equipped",
+    "town.house.unequipped": "Cosmetic unequipped",
 
     // ─── Gem upgrades (in shop sub-tab) ─────────────────────
     "shop.gem_upgrades": "GEM UPGRADES",

@@ -29,6 +29,27 @@ Juego de minería 2D ("MINADICTION") con tablero 15×15, click-y-arrastre para m
   - New `extractors` CFG_I18N category for all 12 mineral extractors (Coal/Copper/Iron/Silver/Gold/Platinum/Ruby/Emerald/Diamond/Mythril/Alexandrite/Black Opal). Game.jsx now resolves via `tCfg("extractors", mk, "name", cfg.name)`.
   - Relics (`super_coal_pickaxe`, `copper_gear`, `knowledge_helmet`, `gran_veta`) and Gem packs (`gems_starter`, `gems_miner`, `gems_tycoon`, `gems_magnate`) already aligned with backend IDs — verified end-to-end with screenshots in both locales.
 - ✅ **(2026-02) Privacy Policy finalized** with developer data (Dimitri Rico Vitoria, drvgames2000@gmail.com, España) — bilingual ES/EN file at `/app/PRIVACY_POLICY.md`, served at `/privacy` route.
+- ✅ **(2026-02) Daily Login Streak + Town + Gem Upgrades UI**:
+  - **Daily streak**: New backend endpoints `GET /api/daily/status` and `POST /api/daily/claim` enforcing 1-claim-per-UTC-day with anti-cheat. 7-day cycle (5/10/20/30/50/75 ♦) + day-7 bonus that scales per cycle (200 → 300 → 500 → 1000 ♦). Modal (`/app/frontend/src/components/DailyStreakModal.jsx`) shows a 7-day calendar, claims via API, only opens AFTER offline-summary modal is dismissed (race condition guarded by `initialLoaded` flag).
+  - **Town**: New `Pueblo`/`Town` tab in top bar (icon ⌂), unlocked at level 7. Three sub-tabs:
+    - *Misiones*: 3 daily quests (deterministic per user+date) from a pool of 10. Tracks progress via stats deltas (mined, coins, xp, rarity counts), gives coins or gems on claim.
+    - *Tienda NPC*: 4-slot rotating bazaar refreshes every 12h (community-wide seed by epoch half-day). Offers gem-for-coins, coin-for-gems, XP packs, mineral bundles.
+    - *Casa*: 9 cosmetics (3 profile frames, 3 pickaxe skins, 3 grid backgrounds) bought with coins.
+  - **Gem Upgrades UI**: New sub-tab "MEJORAS ♦ / GEM UPGRADES" inside Shop panel for the existing 2 GEM_UPGRADES (`spawn_gem`, `money_gem`) — buy with gems, max levels enforced, full localization.
+  - State extensions: `daily_streak`, `town: {quests, quests_date, shop, shop_expires_at, house}` added to `GameStateIn` and `new_game_state`. Auto-persisted via existing PUT /api/game/state save loop.
+  - Tested: backend pytest 6/6 PASS, modal flow validated by screenshots in both ES and EN (TOWN/Town, GEM UPGRADES/MEJORAS ♦ render correctly).
+- ✅ **(2026-02) Bug fix — Pico de Dinero & Mina de Gemas effect rows**: `UpgradeShopPanel` now renders `curEff`/`nxtEff` for `money_pickaxe` (`10% · +<lvl> ◆`) and `gem_mine` (`<lvl> ♦/h`).
+- ✅ **(2026-02) Cosmetics — equip + visual application**:
+  - New `town.equipped` state `{ profile_frame, pickaxe_skin, grid_bg }` (one active per kind).
+  - House cosmetics now have BUY → EQUIPAR/EQUIPADO flow with toggle on/off.
+  - 3 new cursor CSS variants `.mining-grid-cursor-{gold,ruby,diamond}` for `pickaxe_skin`.
+  - 3 new grid backgrounds `.grid-bg-{cave,deep,lava}` for `grid_bg`.
+  - LeaderboardPanel shows a colored ring + dot next to the player's own row matching their equipped `profile_frame`.
+  - i18n: `town.house.equip`, `equipped`, `equip_toast`, `unequipped` (ES + EN).
+- ✅ **(2026-02) AdMob UMP / GDPR consent flow**:
+  - `ensureConsent()` + `resetConsentForTesting()` exports in `/app/frontend/src/lib/admob.js`.
+  - Auto-fires on game mount BEFORE the first ad request (per Google UMP policy).
+  - "GESTIONAR CONSENTIMIENTO DE ANUNCIOS / MANAGE AD CONSENT" button in Settings → Legal.
 
 ## Architecture
 - Backend: FastAPI + MongoDB.

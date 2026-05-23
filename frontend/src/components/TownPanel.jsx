@@ -290,6 +290,8 @@ function NpcShopTab({ state, setState }) {
 // ─────────────────────────────────────────────────────────────────
 function HouseTab({ state, setState }) {
   const owned = state?.town?.house || {};
+  const equipped = state?.town?.equipped || {};
+
   const buy = (cid) => {
     setState((prev) => {
       const cfg = HOUSE_BY_ID[cid];
@@ -306,33 +308,72 @@ function HouseTab({ state, setState }) {
     });
   };
 
+  const equip = (cid) => {
+    setState((prev) => {
+      const cfg = HOUSE_BY_ID[cid];
+      if (!cfg) return prev;
+      if (!prev.town?.house?.[cid]) return prev;
+      const eq = { ...(prev.town?.equipped || {}) };
+      const isEquipped = eq[cfg.kind] === cid;
+      if (isEquipped) {
+        eq[cfg.kind] = null;
+        toast.message(tr("town.house.unequipped"));
+      } else {
+        eq[cfg.kind] = cid;
+        const label = getLocale() === "es" ? cfg.label_es : cfg.label_en;
+        toast.success(tr("town.house.equip_toast", { name: label }));
+      }
+      return { ...prev, town: { ...(prev.town || {}), equipped: eq } };
+    });
+  };
+
   return (
     <div className="space-y-2" data-testid="town-house-panel">
       <p className="font-mono text-[10px] text-white/40">{tr("town.house.hint")}</p>
       <div className="grid grid-cols-2 gap-1.5">
         {HOUSE_COSMETICS.map((cfg) => {
           const has = !!owned[cfg.id];
+          const isEquipped = equipped[cfg.kind] === cfg.id;
           const canAfford = (state.coins || 0) >= cfg.price;
           return (
-            <div key={cfg.id} className={`border p-1.5 space-y-1 ${has ? "border-amber-300/60 bg-amber-300/5" : "border-white/15 bg-black/30"}`} data-testid={`house-${cfg.id}`}>
+            <div
+              key={cfg.id}
+              className={`border p-1.5 space-y-1 ${
+                isEquipped ? "border-fuchsia-300/70 bg-fuchsia-500/10" :
+                has ? "border-amber-300/60 bg-amber-300/5" : "border-white/15 bg-black/30"
+              }`}
+              data-testid={`house-${cfg.id}`}
+            >
               <p className="font-mono text-[10px] uppercase tracking-wider text-amber-100 truncate">
                 {tCfg("house", cfg.id, "name", cfg.id)}
               </p>
               <p className="font-mono text-[8.5px] text-white/40">{cfg.kind.replace(/_/g, " ")}</p>
-              <button
-                onClick={() => buy(cfg.id)}
-                disabled={has || !canAfford}
-                className={`w-full py-1 border font-mono text-[9px] tracking-widest ${
-                  has
-                    ? "border-amber-300/60 text-amber-200 cursor-not-allowed"
-                    : canAfford
-                    ? "border-amber-300 bg-amber-300/10 text-amber-100 hover:bg-amber-300 hover:text-black"
-                    : "border-white/15 text-white/30 cursor-not-allowed"
-                }`}
-                data-testid={`house-buy-${cfg.id}`}
-              >
-                {has ? tr("town.house.owned") : `${fmt(cfg.price)} ◆`}
-              </button>
+              {!has ? (
+                <button
+                  onClick={() => buy(cfg.id)}
+                  disabled={!canAfford}
+                  className={`w-full py-1 border font-mono text-[9px] tracking-widest ${
+                    canAfford
+                      ? "border-amber-300 bg-amber-300/10 text-amber-100 hover:bg-amber-300 hover:text-black"
+                      : "border-white/15 text-white/30 cursor-not-allowed"
+                  }`}
+                  data-testid={`house-buy-${cfg.id}`}
+                >
+                  {`${fmt(cfg.price)} ◆`}
+                </button>
+              ) : (
+                <button
+                  onClick={() => equip(cfg.id)}
+                  className={`w-full py-1 border font-mono text-[9px] tracking-widest ${
+                    isEquipped
+                      ? "border-fuchsia-300 bg-fuchsia-400 text-black hover:bg-fuchsia-300"
+                      : "border-amber-300/60 text-amber-200 hover:bg-amber-300 hover:text-black"
+                  }`}
+                  data-testid={`house-equip-${cfg.id}`}
+                >
+                  {isEquipped ? tr("town.house.equipped") : tr("town.house.equip")}
+                </button>
+              )}
             </div>
           );
         })}

@@ -115,6 +115,7 @@ DEFAULT_TOWN = {
     "shop": [],            # list of 4 { id, kind, payload, price_kind, price, bought }
     "shop_expires_at": None,
     "house": {},           # { cosmetic_id: True }
+    "equipped": {"profile_frame": None, "pickaxe_skin": None, "grid_bg": None},
 }
 DEFAULT_STATS = {
     "total_mined": 0,

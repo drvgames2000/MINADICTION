@@ -91,12 +91,16 @@ function ensureFields(state) {
     gem_upgrades: { spawn_gem: 0, money_gem: 0, ...(state.gem_upgrades || {}) },
     gem_mine_state: { tray: 0, last_gen_at: null, ...(state.gem_mine_state || {}) },
     daily_streak: { current_streak: 0, last_claim_date: null, cycle_count: 0, ...(state.daily_streak || {}) },
-    town: {
-      quests: [], quests_date: null,
-      shop: [], shop_expires_at: null,
-      house: {},
-      ...(state.town || {}),
-    },
+    town: (() => {
+      const t = state.town || {};
+      return {
+        quests: [], quests_date: null,
+        shop: [], shop_expires_at: null,
+        house: {},
+        ...t,
+        equipped: { profile_frame: null, pickaxe_skin: null, grid_bg: null, ...(t.equipped || {}) },
+      };
+    })(),
     stats: {
       total_mined: 0,
       total_xp_earned: 0,
@@ -199,22 +203,40 @@ export default function Game() {
   stateRef.current = state;
   gridRef.current = grid;
 
-  // Load state on mount. If the backend reports offline mining gains, capture them
-  // for the welcome-back modal (it is shown once per session).
+  // Load state on mount. Resolves offline summary + daily streak status in one
+  // sequence so we can decide which modal to show first (offline → daily).
+  const [initialLoaded, setInitialLoaded] = useState(false);
   useEffect(() => {
     if (!user) return;
-    api.get("/game/state").then(({ data }) => {
-      setState(ensureFields(data));
-      if (data?.offline_summary && data.offline_summary.total_units > 0) {
-        setOfflineSummary(data.offline_summary);
-      }
-    });
-    // Fetch daily streak status; open modal if not yet claimed today
-    api.get("/daily/status").then(({ data }) => {
-      setDailyStatus(data);
-      if (!data.claimed_today) setDailyOpen(true);
-    }).catch(() => {});
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await api.get("/game/state");
+        if (cancelled) return;
+        setState(ensureFields(data));
+        if (data?.offline_summary && data.offline_summary.total_units > 0) {
+          setOfflineSummary(data.offline_summary);
+        }
+      } catch (_) {}
+      try {
+        const { data } = await api.get("/daily/status");
+        if (cancelled) return;
+        setDailyStatus(data);
+      } catch (_) {}
+      if (!cancelled) setInitialLoaded(true);
+    })();
+    return () => { cancelled = true; };
   }, [user]);
+
+  // Open the daily streak modal only AFTER the initial sequence resolves
+  // AND any offline-welcome modal has been dismissed. Avoids stacking modals.
+  useEffect(() => {
+    if (!initialLoaded) return;
+    if (offlineSummary) return;
+    if (!dailyStatus) return;
+    if (dailyStatus.claimed_today) return;
+    setDailyOpen(true);
+  }, [initialLoaded, offlineSummary, dailyStatus]);
 
   // Refresh state.gems after daily claim (server already credited)
   const onDailyClaimed = useCallback((res) => {
@@ -227,6 +249,15 @@ export default function Game() {
   // and stop when unmounting the Game page.
   useEffect(() => {
     if (!user) return undefined;
+    // Fire UMP / GDPR consent flow once on first mount (Android only; web stub
+    // resolves immediately). This is mandatory before any ad request per
+    // Google's UMP policy. Errors are silently ignored to never block gameplay.
+    (async () => {
+      try {
+        const { ensureConsent } = await import("../lib/admob");
+        await ensureConsent();
+      } catch (_) {}
+    })();
     const tryStart = () => {
       if (isMusicEnabled() && !isMusicPlaying()) startMusic();
       window.removeEventListener("pointerdown", tryStart);
@@ -1127,7 +1158,7 @@ export default function Game() {
             {tab === "stats"     && <StatsPanel state={state} />}
             {tab === "awards"    && <AchievementsPanel state={state} />}
             {tab === "wikia"     && <WikiaPanel />}
-            {tab === "leaders"   && <LeaderboardPanel rows={leaderboard} me={user} />}
+            {tab === "leaders"   && <LeaderboardPanel rows={leaderboard} me={user} equippedFrame={state.town?.equipped?.profile_frame} />}
           </div>
         </section>
 
@@ -1220,9 +1251,23 @@ export default function Game() {
 
         {/* ━━━━━━━━━━ BOTTOM HALF — MINING GRID fills it entirely ━━━━━━━━━━ */}
         <main className="h-1/2 flex p-1 bg-black/20 relative" data-testid="grid-half">
+          {(() => {
+            const pickaxeSkin = state.town?.equipped?.pickaxe_skin;
+            const gridBgSkin = state.town?.equipped?.grid_bg;
+            const cursorClass =
+              pickaxeSkin === "skin_gold"    ? "mining-grid-cursor-gold" :
+              pickaxeSkin === "skin_ruby"    ? "mining-grid-cursor-ruby" :
+              pickaxeSkin === "skin_diamond" ? "mining-grid-cursor-diamond" :
+              "mining-grid-cursor";
+            const gridBgClass =
+              gridBgSkin === "bg_cave" ? "grid-bg-cave" :
+              gridBgSkin === "bg_deep" ? "grid-bg-deep" :
+              gridBgSkin === "bg_lava" ? "grid-bg-lava" :
+              "bg-black/40";
+            return (
           <div
             ref={gridContainerRef}
-            className={`grid border bg-black/40 p-0.5 select-none touch-none transition-shadow duration-300 mining-grid-cursor w-full h-full ${activeSkillClass}`}
+            className={`grid border p-0.5 select-none touch-none transition-shadow duration-300 ${cursorClass} ${gridBgClass} w-full h-full ${activeSkillClass}`}
             style={{
               gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
               gridTemplateRows: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
@@ -1264,6 +1309,8 @@ export default function Game() {
               );
             })}
           </div>
+            );
+          })()}
         </main>
       </div>
     </div>
@@ -1497,23 +1544,40 @@ function AchievementsPanel({ state }) {
   );
 }
 
-function LeaderboardPanel({ rows, me }) {
+function LeaderboardPanel({ rows, me, equippedFrame }) {
+  // Visual frame ring colors keyed by cosmetic id (only applies to the player's own row).
+  const FRAME_RING = {
+    frame_amber:   "ring-2 ring-amber-300/80 ring-offset-0",
+    frame_emerald: "ring-2 ring-emerald-300/80 ring-offset-0",
+    frame_ruby:    "ring-2 ring-red-400/80 ring-offset-0",
+  };
+  const FRAME_DOT = {
+    frame_amber:   "bg-amber-300",
+    frame_emerald: "bg-emerald-300",
+    frame_ruby:    "bg-red-400",
+  };
   return (
     <Panel title={tr("panel.top")}>
       <div className="space-y-1" data-testid="leaderboard-panel">
         {rows.length === 0 && <p className="font-mono text-[11px] text-white/40 text-center py-4">{getLocale() === "es" ? "Aún sin datos…" : "No data yet…"}</p>}
-        {rows.map((r, i) => (
-          <div key={i} className={`flex items-center justify-between px-2 py-1.5 border ${r.username === me.username ? "border-amber-300/50 bg-amber-300/5" : "border-white/5"}`}>
-            <div className="flex items-center gap-2">
-              <span className="font-display font-black text-amber-300 w-6 text-right">{i + 1}</span>
-              <span className="font-mono text-xs uppercase">{r.username}</span>
+        {rows.map((r, i) => {
+          const isMe = r.username === me.username;
+          const ringCls = isMe && equippedFrame ? (FRAME_RING[equippedFrame] || "") : "";
+          const dotCls = isMe && equippedFrame ? FRAME_DOT[equippedFrame] : null;
+          return (
+            <div key={i} className={`flex items-center justify-between px-2 py-1.5 border ${isMe ? "border-amber-300/50 bg-amber-300/5" : "border-white/5"} ${ringCls}`}>
+              <div className="flex items-center gap-2">
+                <span className="font-display font-black text-amber-300 w-6 text-right">{i + 1}</span>
+                {dotCls && <span className={`inline-block w-2 h-2 rounded-full ${dotCls}`} title="Profile frame" />}
+                <span className="font-mono text-xs uppercase">{r.username}</span>
+              </div>
+              <div className="text-right font-mono text-[10px]">
+                <p className="text-amber-100">{tr("common.lv")} {r.level}</p>
+                <p className="text-white/50">{fmt(r.xp)} XP</p>
+              </div>
             </div>
-            <div className="text-right font-mono text-[10px]">
-              <p className="text-amber-100">{tr("common.lv")} {r.level}</p>
-              <p className="text-white/50">{fmt(r.xp)} XP</p>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </Panel>
   );
@@ -1554,6 +1618,14 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor, onBuyGem }) {
             if (key === "spawn_speed") { curEff = `${cfg.interval(lvl)}ms`; nxtEff = maxed ? "—" : `${cfg.interval(lvl + 1)}ms`; }
             else if (key === "fortune") { curEff = `×${cfg.multiplier(lvl).toFixed(1)}`; nxtEff = maxed ? "—" : `×${cfg.multiplier(lvl + 1).toFixed(1)}`; }
             else if (key === "magic_mine") { curEff = `${(cfg.chance(lvl) * 100).toFixed(0)}%`; nxtEff = maxed ? "—" : `${(cfg.chance(lvl + 1) * 100).toFixed(0)}%`; }
+            else if (key === "money_pickaxe") {
+              curEff = lvl === 0 ? "—" : `10% · +${cfg.bonus(lvl)} ◆`;
+              nxtEff = maxed ? "—" : `10% · +${cfg.bonus(lvl + 1)} ◆`;
+            }
+            else if (key === "gem_mine") {
+              curEff = lvl === 0 ? "—" : `${cfg.gemsPerHour(lvl)} ♦/h`;
+              nxtEff = maxed ? "—" : `${cfg.gemsPerHour(lvl + 1)} ♦/h`;
+            }
             return (
               <div key={key} className="border border-amber-300/15 bg-black/30 p-1.5 space-y-1">
                 <div className="flex justify-between items-center">
@@ -2309,6 +2381,23 @@ function SettingsPanel({ saveNow, logout }) {
       >
         {locale === "es" ? "POLÍTICA DE PRIVACIDAD" : "PRIVACY POLICY"} ↗
       </a>
+      {/* GDPR / UMP consent re-open (Google requires this option to remain accessible) */}
+      <button
+        onClick={async () => {
+          try {
+            const { resetConsentForTesting, ensureConsent } = await import("../lib/admob");
+            await resetConsentForTesting();
+            await ensureConsent();
+            toast.success(locale === "es" ? "Preferencia actualizada" : "Preference updated");
+          } catch (_) {
+            toast.message(locale === "es" ? "Sólo disponible en Android" : "Android only");
+          }
+        }}
+        className="block w-full mt-1.5 py-1.5 border border-amber-300/20 bg-black/40 text-amber-100/80 hover:border-amber-300/50 font-mono text-[10px] tracking-widest text-center"
+        data-testid="settings-consent-btn"
+      >
+        {locale === "es" ? "GESTIONAR CONSENTIMIENTO DE ANUNCIOS" : "MANAGE AD CONSENT"}
+      </button>
       {/* EXIT */}
       <button
         onClick={onExit}

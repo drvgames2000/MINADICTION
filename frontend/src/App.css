@@ -47,3 +47,48 @@
     url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g transform="rotate(12 14 10)"><rect x="12" y="10" width="4" height="19" rx="1.4" fill="%23B27148" stroke="%231B2530" stroke-width="1.1"/><line x1="13.5" y1="12" x2="13.5" y2="27" stroke="rgba(255,225,180,0.5)" stroke-width="0.7"/><ellipse cx="14.4" cy="20" rx="0.6" ry="0.5" fill="rgba(60,30,15,0.65)"/><line x1="13.1" y1="15" x2="13.1" y2="17.5" stroke="rgba(60,30,15,0.5)" stroke-width="0.4"/><path d="M 2,12 Q 14,1 26,12 Q 19,9 14,9 Q 9,9 2,12 Z" fill="%237A95A4" stroke="%232D3D48" stroke-width="0.85" stroke-linejoin="round" stroke-linecap="round"/><line x1="7" y1="8" x2="9.5" y2="10.5" stroke="rgba(40,55,65,0.85)" stroke-width="0.7" stroke-linecap="round"/><line x1="18.5" y1="8" x2="21" y2="10.5" stroke="rgba(40,55,65,0.8)" stroke-width="0.6" stroke-linecap="round"/><line x1="11" y1="6" x2="13" y2="7.5" stroke="rgba(40,55,65,0.65)" stroke-width="0.45" stroke-linecap="round"/><path d="M 19.5,2.5 L 20.5,4 L 21.5,2.8" fill="none" stroke="rgba(40,55,65,0.9)" stroke-width="0.6" stroke-linejoin="round"/><path d="M 8.5,4.5 L 9,3.5 L 9.5,4.5" fill="none" stroke="rgba(40,55,65,0.75)" stroke-width="0.4"/><path d="M 7,10 Q 14,5.5 21,10" fill="none" stroke="rgba(220,240,255,0.3)" stroke-width="0.7" stroke-linecap="round"/><circle cx="14" cy="10" r="2" fill="%23A9683E" stroke="%231B2530" stroke-width="0.9"/><path d="M 13,9.3 Q 14,9 14.8,9.3" fill="none" stroke="rgba(255,220,180,0.5)" stroke-width="0.4"/></g></svg>') 3 15,
     crosshair;
 }
+
+/* Gold pickaxe — bright amber head with warm highlights */
+.mining-grid-cursor-gold,
+.mining-grid-cursor-gold button {
+  cursor:
+    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g transform="rotate(12 14 10)"><rect x="12" y="10" width="4" height="19" rx="1.4" fill="%23B27148" stroke="%231B2530" stroke-width="1.1"/><line x1="13.5" y1="12" x2="13.5" y2="27" stroke="rgba(255,225,180,0.5)" stroke-width="0.7"/><path d="M 2,12 Q 14,1 26,12 Q 19,9 14,9 Q 9,9 2,12 Z" fill="%23FBBF24" stroke="%23854D0E" stroke-width="0.85" stroke-linejoin="round" stroke-linecap="round"/><path d="M 7,10 Q 14,5.5 21,10" fill="none" stroke="rgba(255,250,220,0.7)" stroke-width="0.9" stroke-linecap="round"/><line x1="6" y1="9" x2="9" y2="11" stroke="rgba(120,60,10,0.7)" stroke-width="0.6"/><line x1="18" y1="9" x2="22" y2="11" stroke="rgba(120,60,10,0.6)" stroke-width="0.5"/><circle cx="14" cy="10" r="2" fill="%23F59E0B" stroke="%231B2530" stroke-width="0.9"/></g></svg>') 3 15,
+    crosshair;
+}
+
+/* Ruby pickaxe — crimson red head with deep red shadows */
+.mining-grid-cursor-ruby,
+.mining-grid-cursor-ruby button {
+  cursor:
+    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g transform="rotate(12 14 10)"><rect x="12" y="10" width="4" height="19" rx="1.4" fill="%23B27148" stroke="%231B2530" stroke-width="1.1"/><line x1="13.5" y1="12" x2="13.5" y2="27" stroke="rgba(255,225,180,0.5)" stroke-width="0.7"/><path d="M 2,12 Q 14,1 26,12 Q 19,9 14,9 Q 9,9 2,12 Z" fill="%23DC2626" stroke="%237F1D1D" stroke-width="0.85" stroke-linejoin="round" stroke-linecap="round"/><path d="M 7,10 Q 14,5.5 21,10" fill="none" stroke="rgba(254,226,226,0.6)" stroke-width="0.9" stroke-linecap="round"/><line x1="6" y1="9" x2="9" y2="11" stroke="rgba(60,10,10,0.7)" stroke-width="0.6"/><line x1="18" y1="9" x2="22" y2="11" stroke="rgba(60,10,10,0.6)" stroke-width="0.5"/><circle cx="14" cy="10" r="2" fill="%23F87171" stroke="%231B2530" stroke-width="0.9"/></g></svg>') 3 15,
+    crosshair;
+}
+
+/* Diamond pickaxe — cyan crystal head with bright shine */
+.mining-grid-cursor-diamond,
+.mining-grid-cursor-diamond button {
+  cursor:
+    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g transform="rotate(12 14 10)"><rect x="12" y="10" width="4" height="19" rx="1.4" fill="%23B27148" stroke="%231B2530" stroke-width="1.1"/><line x1="13.5" y1="12" x2="13.5" y2="27" stroke="rgba(255,225,180,0.5)" stroke-width="0.7"/><path d="M 2,12 Q 14,1 26,12 Q 19,9 14,9 Q 9,9 2,12 Z" fill="%2367E8F9" stroke="%230E7490" stroke-width="0.85" stroke-linejoin="round" stroke-linecap="round"/><path d="M 7,10 Q 14,5.5 21,10" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="1" stroke-linecap="round"/><path d="M 4,12 L 8,9" fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="0.7" stroke-linecap="round"/><path d="M 24,12 L 20,9" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="0.6" stroke-linecap="round"/><circle cx="14" cy="10" r="2" fill="%23A5F3FC" stroke="%231B2530" stroke-width="0.9"/></g></svg>') 3 15,
+    crosshair;
+}
+
+/* Grid backgrounds — applied to the mining-grid container when equipped */
+.grid-bg-cave {
+  background:
+    radial-gradient(ellipse at 30% 20%, rgba(80,55,30,0.45) 0%, transparent 60%),
+    radial-gradient(ellipse at 75% 80%, rgba(40,30,20,0.55) 0%, transparent 65%),
+    linear-gradient(180deg, #1a120c 0%, #0a0604 100%);
+}
+.grid-bg-deep {
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(99,102,241,0.25) 0%, transparent 60%),
+    radial-gradient(ellipse at 80% 10%, rgba(167,139,250,0.18) 0%, transparent 55%),
+    linear-gradient(180deg, #0c0a1e 0%, #050314 100%);
+}
+.grid-bg-lava {
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(251,146,60,0.55) 0%, transparent 55%),
+    radial-gradient(ellipse at 20% 80%, rgba(220,38,38,0.35) 0%, transparent 50%),
+    linear-gradient(180deg, #2a0a05 0%, #0d0302 100%);
+}
+

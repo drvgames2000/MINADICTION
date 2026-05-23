@@ -38,6 +38,43 @@ const REWARDED_AD_UNIT_ID_TEST = "ca-app-pub-3940256099942544/5224354917";
 const USE_TEST_ADS = false;
 
 let initialized = false;
+let consentResolved = false;
+
+// ─── UMP / GDPR consent flow ─────────────────────────────────────────────────
+// Google requires that any app served to EEA/UK/Switzerland users obtains
+// consent for personalized ads via the User Messaging Platform (UMP) before
+// the first ad request. The capacitor-community/admob plugin exposes
+// `requestConsentInfo()` and `showConsentForm()` to drive Google's UMP SDK.
+//
+// We run the flow once per app launch:
+//   1. `requestConsentInfo()`   → asks UMP whether consent is required.
+//   2. If `status === REQUIRED` and a form is available, `showConsentForm()`.
+//   3. Continue to ad initialization regardless of the user's answer
+//      (a refusal is allowed — AdMob simply serves non-personalised ads).
+//
+// Call `resetConsentForTesting()` during QA to wipe the SDK's stored answer
+// so the form pops again on next call.
+const CONSENT_REQUIRED_STATUS = "REQUIRED"; // AdmobConsentStatus.REQUIRED
+
+export async function ensureConsent() {
+  if (consentResolved) return;
+  if (!admob || !isNative) { consentResolved = true; return; }
+  try {
+    const info = await admob.AdMob.requestConsentInfo({});
+    const needsForm = info?.isConsentFormAvailable && info?.status === CONSENT_REQUIRED_STATUS;
+    if (needsForm) {
+      try { await admob.AdMob.showConsentForm(); } catch (_) { /* user dismissed */ }
+    }
+  } catch (_) {
+    // UMP unavailable (older devices, network) — fall through; AdMob will serve non-personalised ads.
+  }
+  consentResolved = true;
+}
+
+export async function resetConsentForTesting() {
+  if (!admob || !isNative) return;
+  try { await admob.AdMob.resetConsentInfo(); consentResolved = false; } catch (_) {}
+}
 
 async function ensureInit() {
   if (initialized || !admob || !isNative) return;
@@ -50,6 +87,9 @@ async function ensureInit() {
       // for the public release.
       initializeForTesting: USE_TEST_ADS,
     });
+    // UMP consent must be resolved BEFORE the first ad request, but AFTER
+    // SDK initialization. We do it here so every entry point benefits.
+    await ensureConsent();
     initialized = true;
   } catch (e) {
     // ignore — fallback to stub
