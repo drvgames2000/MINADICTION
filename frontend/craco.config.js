@@ -1,6 +1,11 @@
 // craco.config.js
 const path = require("path");
-require("dotenv").config();
+// Load env files in the same order as Create-React-App so a production build
+// (yarn build → NODE_ENV=production) picks up `.env.production` BEFORE `.env`.
+// dotenv never overrides existing vars, so `.env.{NODE_ENV}` always wins.
+const NODE_ENV = process.env.NODE_ENV || "development";
+require("dotenv").config({ path: `.env.${NODE_ENV}` });
+require("dotenv").config({ path: ".env" });
 
 // Check if we're in development/preview mode (not production build)
 // Craco sets NODE_ENV=development for start, NODE_ENV=production for build
