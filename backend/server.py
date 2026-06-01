@@ -6,16 +6,15 @@ load_dotenv(ROOT_DIR / '.env')
 
 import os
 import logging
-import uuid
 import jwt
-import bcrypt
+from jwt import PyJWKClient
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Dict, List
 
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel
 
 # ----------------- DB ------------------
 mongo_url = os.environ['MONGO_URL']
@@ -26,61 +25,60 @@ db = client[os.environ['DB_NAME']]
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
-JWT_SECRET = os.environ['JWT_SECRET']
-JWT_ALGO = "HS256"
-JWT_EXP_DAYS = 30
-
-# ----------------- Helpers -----------------
-def hash_password(pwd: str) -> str:
-    return bcrypt.hashpw(pwd.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-
-def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
-
-def create_token(user_id: str, email: str) -> str:
-    payload = {
-        "sub": user_id,
-        "email": email,
-        "exp": datetime.now(timezone.utc) + timedelta(days=JWT_EXP_DAYS),
-    }
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+# ----------------- Firebase Auth (Google Sign-In) -----------------
+# We verify Firebase ID tokens server-side without the Firebase Admin SDK by
+# fetching Google's public RS256 keys (JWKS) and validating signature + aud +
+# iss claims. The `aud` must equal our Firebase project ID and `iss` must be
+# `https://securetoken.google.com/<projectId>`.
+FIREBASE_PROJECT_ID = os.environ.get('FIREBASE_PROJECT_ID', 'minadiction')
+_FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/[email protected]"
+_jwks_client = PyJWKClient(_FIREBASE_JWKS_URL, cache_keys=True, lifespan=3600)
 
 async def get_current_user(request: Request) -> dict:
-    # Accept JWT either from `Authorization: Bearer <token>` (normal API calls)
-    # or from `?token=…` query param (used by `navigator.sendBeacon`, which cannot
-    # set custom headers — needed for reliable save-on-exit on mobile browsers).
+    """Verify the bearer Firebase ID token and return the canonical user doc.
+
+    Auto-creates the user document on first call (keyed by Firebase uid).
+    The same uid is also used as the `user_id` for game_states (legacy field).
+    """
     auth = request.headers.get("Authorization", "")
-    token = None
-    if auth.startswith("Bearer "):
-        token = auth[7:]
+    token = auth[7:] if auth.startswith("Bearer ") else None
     if not token:
+        # Fallback for sendBeacon-style calls
         token = request.query_params.get("token")
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+        signing_key = _jwks_client.get_signing_key_from_jwt(token).key
+        payload = jwt.decode(
+            token,
+            signing_key,
+            algorithms=["RS256"],
+            audience=FIREBASE_PROJECT_ID,
+            issuer=f"https://securetoken.google.com/{FIREBASE_PROJECT_ID}",
+        )
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Invalid token: {e}")
+    uid = payload.get("sub") or payload.get("user_id")
+    if not uid:
+        raise HTTPException(status_code=401, detail="Token missing sub")
+    user = await db.users.find_one({"id": uid}, {"_id": 0})
     if not user:
-        raise HTTPException(status_code=401, detail="User not found")
+        # Auto-provision on first authenticated request from a new Firebase user.
+        user = {
+            "id": uid,
+            "email": payload.get("email") or "",
+            "username": payload.get("name") or (payload.get("email") or "Miner").split("@")[0],
+            "photo_url": payload.get("picture") or "",
+            "provider": "google.com",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            await db.users.insert_one(dict(user))
+        except Exception:
+            pass  # race-safe; another request may have inserted it
     return user
-
-# ----------------- Models -----------------
-class RegisterReq(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=4)
-    username: str = Field(min_length=2, max_length=24)
-
-class LoginReq(BaseModel):
-    email: EmailStr
-    password: str
-
-class AuthResp(BaseModel):
-    token: str
-    user: dict
 
 MINERAL_KEYS = ["coal", "copper", "iron", "silver", "gold", "platinum", "ruby", "emerald", "diamond", "mythril", "alexandrite", "blackopal"]
 RARITY_KEYS = ["common", "uncommon", "rare", "epic", "legendary", "mythic", "heroic", "divine", "ultimate"]
@@ -303,36 +301,16 @@ class GameStateIn(BaseModel):
     buffs: dict = {}
 
 # ----------------- Auth Routes -----------------
-@api_router.post("/auth/register", response_model=AuthResp)
-async def register(req: RegisterReq):
-    email = req.email.lower()
-    if await db.users.find_one({"email": email}):
-        raise HTTPException(status_code=400, detail="Email already registered")
-    user_id = str(uuid.uuid4())
-    user_doc = {
-        "id": user_id,
-        "email": email,
-        "username": req.username,
-        "password_hash": hash_password(req.password),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    await db.users.insert_one(user_doc)
-    await db.game_states.insert_one(new_game_state(user_id))
-    token = create_token(user_id, email)
-    return {"token": token, "user": {"id": user_id, "email": email, "username": req.username}}
-
-@api_router.post("/auth/login", response_model=AuthResp)
-async def login(req: LoginReq):
-    email = req.email.lower()
-    user = await db.users.find_one({"email": email})
-    if not user or not verify_password(req.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    token = create_token(user["id"], email)
-    return {"token": token, "user": {"id": user["id"], "email": email, "username": user["username"]}}
-
+# Email/password auth was replaced by Firebase Auth (Google Sign-In). All
+# routes below now require a valid Firebase ID token in `Authorization`.
 @api_router.get("/auth/me")
 async def me(user: dict = Depends(get_current_user)):
-    return {"id": user["id"], "email": user["email"], "username": user["username"]}
+    return {
+        "id": user["id"],
+        "email": user.get("email", ""),
+        "username": user.get("username") or "Miner",
+        "photo_url": user.get("photo_url") or "",
+    }
 
 # ----------------- Game Routes -----------------
 @api_router.get("/game/state")
@@ -416,7 +394,13 @@ async def root():
 # ----------------- Startup -----------------
 @app.on_event("startup")
 async def on_startup():
-    await db.users.create_index("email", unique=True)
+    # `id` is the Firebase uid (no longer a UUID). Email is optional now.
+    # Drop the legacy unique index on `email` if it exists (multiple Firebase
+    # users may have an empty `email` field and would collide).
+    try:
+        await db.users.drop_index("email_1")
+    except Exception:
+        pass
     await db.users.create_index("id", unique=True)
     await db.game_states.create_index("user_id", unique=True)
 
@@ -516,7 +500,8 @@ async def verify_play_purchase(body: PlayVerifyBody, user: dict = Depends(get_cu
         )
         raise HTTPException(402, f"Purchase verification failed: {verdict.get('error') or verdict.get('purchaseState')}")
     gems = PLAY_PRODUCTS[body.product_id]["gems"]
-    await db.game_states.update_one({"user_id": user["id"]}, {"$inc": {"gems": gems}})
+    # NOTE: Gem credit is applied client-side to Firestore. Backend only
+    # validates the purchase token + maintains an idempotency record.
     await db.play_purchases.update_one(
         {"_id": body.purchase_token},
         {"$set": {
@@ -548,12 +533,15 @@ def _ad_reward_for_level(level: int) -> int:
     return AD_REWARD_GEMS + max(0, int(level or 1) - (AD_LEVEL_BONUS_THRESHOLD - 1))
 
 @api_router.get("/ads/reward/status")
-async def ad_reward_status(user: dict = Depends(get_current_user)):
+async def ad_reward_status(request: Request, user: dict = Depends(get_current_user)):
     doc = await db.ad_rewards.find_one({"_id": user["id"]})
     now = datetime.now(timezone.utc)
-    # Read current ad count + level for the next reward preview.
-    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0, "level": 1})
-    level = (state or {}).get("level") or 1
+    # Client passes the current player level via ?level= so we can preview the
+    # next reward without round-tripping Firestore.
+    try:
+        level = int(request.query_params.get("level") or 1)
+    except (TypeError, ValueError):
+        level = 1
     next_reward = _ad_reward_for_level(level)
     # Daily counter: reset if last_claim was on a different UTC day.
     today = now.strftime("%Y-%m-%d")
@@ -588,7 +576,7 @@ async def ad_reward_status(user: dict = Depends(get_current_user)):
             "ads_max_per_day": AD_MAX_PER_DAY}
 
 @api_router.post("/ads/reward/claim")
-async def ad_reward_claim(user: dict = Depends(get_current_user)):
+async def ad_reward_claim(request: Request, user: dict = Depends(get_current_user)):
     doc = await db.ad_rewards.find_one({"_id": user["id"]})
     now = datetime.now(timezone.utc)
     today = now.strftime("%Y-%m-%d")
@@ -608,15 +596,14 @@ async def ad_reward_claim(user: dict = Depends(get_current_user)):
             except Exception: ready_at = None
         if ready_at and ready_at > now:
             raise HTTPException(429, "Cooldown active")
-    # Compute level-scaled reward
-    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0, "level": 1})
-    level = (state or {}).get("level") or 1
+    # Client passes current level via ?level= ; backend trusts it for reward scaling.
+    try:
+        level = int(request.query_params.get("level") or 1)
+    except (TypeError, ValueError):
+        level = 1
     reward = _ad_reward_for_level(level)
     next_ready = (now + timedelta(seconds=AD_REWARD_COOLDOWN_S)).isoformat()
-    await db.game_states.update_one(
-        {"user_id": user["id"]},
-        {"$inc": {"gems": reward}},
-    )
+    # Gem credit applied client-side to Firestore — backend only enforces cooldown + cap.
     await db.ad_rewards.update_one(
         {"_id": user["id"]},
         {"$set": {
@@ -680,8 +667,10 @@ def _streak_reward_for(day: int, cycle_count: int) -> int:
 
 @api_router.get("/daily/status")
 async def daily_status(user: dict = Depends(get_current_user)):
-    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0, "daily_streak": 1})
-    streak = (state or {}).get("daily_streak") or dict(DEFAULT_DAILY_STREAK)
+    # Daily streak lives in its own collection (keyed by Firebase uid). Game
+    # state proper is in Firestore — backend only tracks the streak counter.
+    doc = await db.daily_streaks.find_one({"_id": user["id"]})
+    streak = (doc or {}).get("streak") or dict(DEFAULT_DAILY_STREAK)
     today = _today_utc()
     claimed_today = streak.get("last_claim_date") == today
     cur = int(streak.get("current_streak") or 0)
@@ -713,16 +702,18 @@ async def daily_status(user: dict = Depends(get_current_user)):
 
 @api_router.post("/daily/claim")
 async def daily_claim(user: dict = Depends(get_current_user)):
-    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0, "daily_streak": 1})
-    streak = (state or {}).get("daily_streak") or dict(DEFAULT_DAILY_STREAK)
+    doc = await db.daily_streaks.find_one({"_id": user["id"]})
+    streak = (doc or {}).get("streak") or dict(DEFAULT_DAILY_STREAK)
     today = _today_utc()
     if streak.get("last_claim_date") == today:
         raise HTTPException(409, "Already claimed today")
     new_streak = _compute_next_streak(streak)
     gems_reward = _streak_reward_for(new_streak["current_streak"], new_streak["cycle_count"])
-    await db.game_states.update_one(
-        {"user_id": user["id"]},
-        {"$inc": {"gems": gems_reward}, "$set": {"daily_streak": new_streak}},
+    # Persist streak counter only — gem credit is applied client-side to Firestore.
+    await db.daily_streaks.update_one(
+        {"_id": user["id"]},
+        {"$set": {"streak": new_streak}},
+        upsert=True,
     )
     return {
         "ok": True,

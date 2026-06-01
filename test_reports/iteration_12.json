@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 12 — Firebase Auth migration backend verification. Created /app/backend/tests/test_firebase_auth_migration.py with 17 tests covering: (a) public endpoints (/api/, /api/payments/products), (b) legacy /api/auth/register & /api/auth/login REMOVED, (c) all protected endpoints (/auth/me, /ads/reward/status, /ads/reward/claim, /daily/status, /daily/claim, /payments/play/verify, /game/state, /game/reset) returning 401 without an Authorization header, (d) invalid/garbage/malformed Bearer tokens producing 401 with 'Invalid token' in detail, (e) the sendBeacon ?token= query-param fallback also rejecting bad tokens. Backend boots cleanly (curl /api/ → 200, no startup errors in /var/log/supervisor/backend.err.log). Pytest result: 17/17 PASS (100%). Frontend testing was explicitly skipped per review_request (testing_type='backend only').",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_firebase_auth_migration.py",
+    "/app/test_reports/pytest/firebase_auth_migration.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py:get_current_user (line 37-81) cleanly verifies Firebase ID tokens against Google's JWKS using PyJWKClient with 1h cache; validates aud=FIREBASE_PROJECT_ID and iss=https://securetoken.google.com/<projectId>. Auto-provisions user docs on first call keyed by Firebase uid. Solid.",
+    "Error envelope is consistent: 'Not authenticated' for missing token, 'Token expired' for ExpiredSignatureError, 'Invalid token: <details>' for any other JWT failure. Matches the contract the review_request asked us to verify.",
+    "Legacy email/password routes (/api/auth/register, /api/auth/login) have been fully removed from /app/backend/server.py — only /api/auth/me remains. Confirmed via 404 responses.",
+    "/api/payments/products is correctly public (no Depends(get_current_user)) and returns the 4 expected SKUs with matching gem amounts (100/500/1500/5000). ✓",
+    "ANDROID_PACKAGE_NAME=com.minadiction.game and FIREBASE_PROJECT_ID=minadiction in /app/backend/.env match the project ID provided in the review request.",
+    "Carry-over minor from iter 11 still NOT addressed: new_game_state() at server.py:144-171 still omits the `buffs` field. Not blocking the auth migration, but worth fixing on next backend pass.",
+    "Carry-over minor from iter 11 still NOT addressed: i18n.js missing EN 'auto.hint' key (frontend-only — out of scope this iteration since testing_type=backend only)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_firebase_auth_migration.py"
+  ],
+  "success_rate": {"backend": "100% (17/17 pytest)", "frontend": "N/A — skipped per review_request"},
+  "test_credentials": "None required — all backend tests verify the 401 contract (negative-auth) and public endpoints. Real Firebase Google Sign-In tokens cannot be minted in this environment.",
+  "seed_data_creation": "None.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Firebase Auth migration backend contract is fully verified. The new test file /app/backend/tests/test_firebase_auth_migration.py serves as a regression suite for the negative-auth path. Note: positive-auth backend tests (calls with a VALID Firebase ID token) are not possible without a real Google account flow; if the main agent needs end-to-end coverage of /auth/me success or /game/state read/write under Firebase auth, they must either (a) run a real Google sign-in manually in a browser and capture the ID token, or (b) wire a Firebase test-token minter (Admin SDK + service account) into a dedicated CI fixture. Iter-11 carry-over minors (new_game_state() missing 'buffs', i18n.js missing EN 'auto.hint') remain unfixed but are not blockers for the migration itself.",
+  "rca of the issue": "N/A — no issues found in this iteration. The Firebase Auth migration is correctly implemented at the backend: JWKS-based RS256 verification, audience/issuer claim validation, uid-keyed user docs, idempotent /payments/play/verify, and a consistent 401 envelope across all protected routes."
+}

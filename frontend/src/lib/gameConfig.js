@@ -2,7 +2,7 @@
 // MINADICTION — game config v4
 // =============================================
 
-export const GRID_SIZE = 15;
+export const GRID_SIZE = 10;
 
 // ---------- MINERALS (12) ----------
 export const MINERAL_ORDER = [

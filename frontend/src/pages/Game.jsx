@@ -283,11 +283,20 @@ export default function Game() {
     setDailyOpen(true);
   }, [initialLoaded, offlineSummary, dailyStatus]);
 
-  // Refresh state.gems after daily claim
+  // Refresh state.gems after daily claim (persist to Firestore immediately).
   const onDailyClaimed = useCallback((res) => {
-    setState((prev) => prev ? { ...prev, gems: (prev.gems || 0) + (res?.gems_credited || 0), daily_streak: res?.streak || prev.daily_streak } : prev);
+    setState((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        gems: (prev.gems || 0) + (res?.gems_credited || 0),
+        daily_streak: res?.streak || prev.daily_streak,
+      };
+      try { updateUserState(user.uid, { gems: next.gems, daily_streak: next.daily_streak }); } catch (_) {}
+      return next;
+    });
     api.get("/daily/status").then(({ data }) => setDailyStatus(data)).catch(() => {});
-  }, []);
+  }, [user]);
 
   // Background music — autostart on the first user gesture (Web Audio policy)
   // and stop when unmounting the Game page.
@@ -360,40 +369,22 @@ export default function Game() {
   }, [state, saveState]);
 
   // Save on unload / visibility change / native app state change.
+  // Firestore SDK queues writes locally (IndexedDB) and retries on reconnect,
+  // so we just call saveState() — no sendBeacon dance needed.
   useEffect(() => {
-    const beaconSave = () => {
+    const finalSave = () => {
       const s = stateRef.current;
       if (!s) return;
-      const token = localStorage.getItem("mining_token");
-      if (!token) return;
-      const url = `${process.env.REACT_APP_BACKEND_URL}/api/game/state`;
-      // `sendBeacon` is the most reliable for unload events; it can't set Authorization
-      // headers, so we send the token in the body and the backend accepts it via a
-      // `?token=` query param OR Authorization header.
-      try {
-        const blob = new Blob([JSON.stringify(s)], { type: "application/json" });
-        const ok = navigator.sendBeacon(`${url}?token=${encodeURIComponent(token)}`, blob);
-        if (!ok) throw new Error("sendBeacon refused");
-      } catch (_) {
-        // Fallback: fetch with keepalive (works on desktop browsers during unload).
-        try {
-          fetch(url, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify(s),
-            keepalive: true,
-          });
-        } catch (e) {}
-      }
+      saveState(s);
       lastSaveRef.current = Date.now();
     };
 
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") beaconSave();
+      if (document.visibilityState === "hidden") finalSave();
     };
 
-    window.addEventListener("beforeunload", beaconSave);
-    window.addEventListener("pagehide", beaconSave);
+    window.addEventListener("beforeunload", finalSave);
+    window.addEventListener("pagehide", finalSave);
     document.addEventListener("visibilitychange", onVisibility);
 
     // Capacitor (Android): save on backgrounding so progress is not lost if the user
@@ -405,7 +396,7 @@ export default function Game() {
         if (Capacitor?.isNativePlatform?.()) {
           const { App } = await import("@capacitor/app");
           const listener = await App.addListener("appStateChange", ({ isActive }) => {
-            if (!isActive) beaconSave();
+            if (!isActive) finalSave();
           });
           appUnsub = () => { try { listener.remove(); } catch (_) {} };
         }
@@ -1409,12 +1400,15 @@ export default function Game() {
           >
             ✦ SKILLS
           </button>
-          {/* Watch Ad → +5 gems, 10m cooldown */}
-          <AdGemButton onCredited={async () => {
-            try {
-              const data = await fetchUserState(user.uid);
-              if (data) setState(ensureFields(data));
-            } catch (_) {}
+          {/* Watch Ad → +N gems, 10m cooldown, level-scaled, daily cap */}
+          <AdGemButton level={state.level} onCredited={(gemsCredited) => {
+            setState((prev) => {
+              if (!prev) return prev;
+              const next = { ...prev, gems: (prev.gems || 0) + (gemsCredited || 0) };
+              // Persist immediately to Firestore so the credit isn't lost on close.
+              try { updateUserState(user.uid, { gems: next.gems }); } catch (_) {}
+              return next;
+            });
           }} />
         </div>
 
@@ -2397,6 +2391,7 @@ function GemMark({ size = 24 }) {
 
 // ---------------- GEM STORE PANEL (Google Play Billing v8) ----------------
 function GemStorePanel() {
+  const { user } = useAuth();
   const [products, setProducts] = useState([]);   // [{id, gems, label, price?}]
   const [busy, setBusy] = useState(null);
   const [billingReady, setBillingReady] = useState(false);
@@ -2437,11 +2432,14 @@ function GemStorePanel() {
         toast.success(tr("store.purchase_ok", { n: data.gems_credited }));
         // Acknowledge to Google Play so the user isn't refunded after 3 days.
         await playBilling.acknowledge(evt.purchaseToken);
-        // Refresh state so the new gem balance is reflected.
+        // Apply gem credit to Firestore (source of truth) and broadcast new state.
         try {
-          const { data: s } = await api.get("/game/state");
-          // best-effort: setState lives in parent; emit a window event.
-          window.dispatchEvent(new CustomEvent("minadiction:gem-credited", { detail: s }));
+          if (user?.uid && !data.already_credited && data.gems_credited) {
+            const cur = await fetchUserState(user.uid);
+            const newGems = (cur?.gems || 0) + (data.gems_credited || 0);
+            await updateUserState(user.uid, { gems: newGems });
+            window.dispatchEvent(new CustomEvent("minadiction:gem-credited", { detail: { ...cur, gems: newGems } }));
+          }
         } catch (_) {}
       } catch (e) {
         toast.error(getLocale() === "es" ? "Verificación fallida" : "Verification failed");
@@ -2639,7 +2637,7 @@ function SettingsPanel({ saveNow, logout }) {
 }
 
 // ---------------- AD GEM BUTTON (visible from main HUD; 10m cooldown, daily cap) ----------------
-function AdGemButton({ onCredited }) {
+function AdGemButton({ level, onCredited }) {
   useLocale();
   const [ready, setReady] = useState(true);
   const [secs, setSecs] = useState(0);
@@ -2650,7 +2648,7 @@ function AdGemButton({ onCredited }) {
 
   const refresh = async () => {
     try {
-      const { data } = await api.get("/ads/reward/status");
+      const { data } = await api.get("/ads/reward/status", { params: { level: level || 1 } });
       setReady(!!data.ready);
       setSecs(data.seconds_left || 0);
       setReward(data.next_reward_gems || 5);
@@ -2668,7 +2666,8 @@ function AdGemButton({ onCredited }) {
       });
     }, 1000);
     return () => clearInterval(id);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level]);
 
   const watch = async () => {
     if (!ready || busy || adsLeft <= 0) return;
@@ -2680,12 +2679,12 @@ function AdGemButton({ onCredited }) {
       return;
     }
     try {
-      const { data } = await api.post("/ads/reward/claim");
+      const { data } = await api.post("/ads/reward/claim", null, { params: { level: level || 1 } });
       toast.success(tr("ads.reward_credited"), { description: `+${data.gems_credited} ♦` });
       setReady(false);
       setSecs(10 * 60);
       setAdsLeft(data.ads_left_today != null ? data.ads_left_today : Math.max(0, adsLeft - 1));
-      onCredited && onCredited();
+      onCredited && onCredited(data.gems_credited || 0);
     } catch (e) {
       toast.error(tr("ads.error"));
     } finally {
