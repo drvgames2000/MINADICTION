@@ -534,6 +534,16 @@ export const GEM_UPGRADES = {
     cost: () => 50,
     multiplier: (lvl) => Math.pow(1.10, lvl), // L1 = 1.10x, L20 ≈ 6.73x
   },
+  // Infinite-level XP booster. Cost ramps 1, 2, 3, … gems per level. XP gain is
+  // multiplied by 1.01^level so each level adds +1% multiplicatively.
+  the_idle_miner: {
+    name: "The Idle Miner",
+    desc: "Aumenta la ganancia de XP un 1% por nivel (multiplicativo). Nivel infinito.",
+    icon: "♾",
+    maxLevel: Infinity,
+    cost: (lvl) => lvl + 1,                   // L0→L1 = 1, L9→L10 = 10, L99→L100 = 100
+    xpMultiplier: (lvl) => Math.pow(1.01, lvl),
+  },
 };
 export const GEM_UPGRADE_KEYS = Object.keys(GEM_UPGRADES);
 

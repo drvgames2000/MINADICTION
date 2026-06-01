@@ -7,7 +7,7 @@ import * as admob from "../lib/admob";
 import { OfflineSummaryModal } from "../components/OfflineSummaryModal";
 import { DailyStreakModal } from "../components/DailyStreakModal";
 import { TownPanel } from "../components/TownPanel";
-import { cosmeticBonuses, isBuffActive, buffMult, buffRarityTierBonus, HOUSE_COSMETICS } from "../lib/townConfig";
+import { cosmeticBonuses, isBuffActive, buffMult, buffRarityTierBonus, idleMinerXpMult, HOUSE_COSMETICS } from "../lib/townConfig";
 import { t as tr, getLocale, setLocale, useLocale, tMineral, tRarity, tCfg } from "../lib/i18n";
 import { setSfxVolume, getSfxVolume, setMuted, getMuted } from "../lib/audio";
 import {
@@ -48,7 +48,6 @@ const RIGHT_TABS = [
   { id: "relics",    labelKey: "tab.relics",    icon: "◆" },
   { id: "skills",    labelKey: "tab.skills",    icon: "✦" },
   { id: "town",      labelKey: "tab.town",      icon: "⌂" },
-  { id: "store",     labelKey: "tab.store",     icon: "♦" },
   { id: "settings",  labelKey: "tab.settings",  icon: "⚙" },
   { id: "stats",     labelKey: "tab.stats",     icon: "Σ" },
   { id: "awards",    labelKey: "tab.awards",    icon: "★" },
@@ -123,8 +122,9 @@ function ensureFields(state) {
     extractors: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.extractors || {}) },
     hand_mine_count: { ...Object.fromEntries(Object.keys(MINERALS).map((k) => [k, 0])), ...(state.hand_mine_count || {}) },
     gems: state.gems || 0,
+    red_gems: state.red_gems || 0,
     skills: { hitomania: 0, prisa_minera: 0, super_value: 0, ...(state.skills || {}) },
-    gem_upgrades: { spawn_gem: 0, money_gem: 0, ...(state.gem_upgrades || {}) },
+    gem_upgrades: { spawn_gem: 0, money_gem: 0, the_idle_miner: 0, ...(state.gem_upgrades || {}) },
     gem_mine_state: { tray: 0, last_gen_at: null, ...(state.gem_mine_state || {}) },
     daily_streak: { current_streak: 0, last_claim_date: null, cycle_count: 0, ...(state.daily_streak || {}) },
     town: (() => {
@@ -597,13 +597,14 @@ export default function Game() {
       // Cosmetic bonuses + active buffs (XP only — gold is applied on sell + money_pickaxe below)
       const { xpMult: cosmeticXpMult, goldMult: cosmeticGoldMult } = cosmeticBonuses(prev);
       const xpBuffMult = buffMult(prev, "xp");
+      const idleMult = idleMinerXpMult(prev);
       // Apply XP relic multiplier (Knowledge Helmet) AND Super Value skill multiplier (manual only)
       const xpRelicMult = relicXpMultiplier(prev);
       const sv = skillTimersRef.current.super_value;
       const svLvl = prev.skills?.super_value || 0;
       const svActive = !byAuto && svLvl > 0 && Date.now() < sv.activeUntil;
       const svMult = svActive ? SKILLS.super_value.effectAt(svLvl) : 1; // 2, 3, ...
-      const xpGain = Math.round(baseXpGain * xpRelicMult * svMult * cosmeticXpMult * xpBuffMult);
+      const xpGain = Math.round(baseXpGain * xpRelicMult * svMult * cosmeticXpMult * xpBuffMult * idleMult);
       // Super Value also doubles/triples milestone progress on manual mining
       const progressGain = yieldAmt * svMult;
       const prevProgress = prev.mineral_progress[mineralKey] || 0;
@@ -859,12 +860,14 @@ export default function Game() {
             rarityAdd[rid] = (rarityAdd[rid] || 0) + n;
           }
           if (invAdd === 0) return prev;
-          // Apply cosmetic XP bonus + active XP buff (cosmetic gold doesn't apply here —
-          // gold is granted at sell time). Knowledge Helmet relic also multiplies.
+          // Apply cosmetic XP bonus + active XP buff + Idle Miner gem upgrade.
+          // (Knowledge Helmet relic also multiplies; gold buffs do NOT apply here —
+          //  gold is granted at sell time only.)
           const { xpMult: cosXp } = cosmeticBonuses(prev);
           const xpRelic = relicXpMultiplier(prev);
           const xpBuff = buffMult(prev, "xp");
-          const xpFinal = Math.round(xpAdd * xpRelic * cosXp * xpBuff);
+          const idleM = idleMinerXpMult(prev);
+          const xpFinal = Math.round(xpAdd * xpRelic * cosXp * xpBuff * idleM);
           // Milestone progress crossing → toast on rarity unlock
           const prevProg = prev.mineral_progress[mineralKey] || 0;
           const newProg = prevProg + progressAdd;
@@ -1078,7 +1081,7 @@ export default function Game() {
       const cfg = GEM_UPGRADES[key];
       if (!cfg) return prev;
       const lvl = prev.gem_upgrades?.[key] || 0;
-      if (lvl >= cfg.maxLevel) return prev;
+      if (Number.isFinite(cfg.maxLevel) && lvl >= cfg.maxLevel) return prev;
       const cost = cfg.cost(lvl);
       if ((prev.gems || 0) < cost) { toast.error(tr("shop.not_enough_gems")); return prev; }
       toast.success(tr("shop.gem_lv_up", { name: tCfg("gem_upgrades", key, "name", cfg.name), lvl: lvl + 1 }));
@@ -1282,7 +1285,9 @@ export default function Game() {
             {tab === "relics"    && <RelicsPanel state={state} onCraft={craftRelic} onTogglePin={togglePin} />}
             {tab === "skills"    && <SkillsPanel state={state} onBuy={buySkill} />}
             {tab === "town"      && <TownPanel state={state} setState={setState} userId={user?.id} unlockLevel={TOWN_UNLOCK_LEVEL} />}
-            {tab === "store"     && <GemStorePanel />}
+            {/* "store" tab removed — in-app gem purchases are disabled. All
+                 gem income now comes from ads (see Settings → WATCH AD) and
+                 from daily login streaks / quests (red gems). */}
             {tab === "settings"  && <SettingsPanel saveNow={() => saveState(stateRef.current)} logout={logout} />}
             {tab === "stats"     && <StatsPanel state={state} />}
             {tab === "awards"    && <AchievementsPanel state={state} />}
@@ -1366,6 +1371,11 @@ export default function Game() {
           <div className="flex items-center gap-1 px-1 py-0 border border-cyan-300/40 bg-cyan-300/5 shrink-0" title="Gems — premium currency">
             <span className="text-cyan-300 text-[10px] leading-none">♦</span>
             <span className="font-display text-[10px] font-bold text-cyan-100 leading-none" data-testid="hud-gems">{fmt(state.gems || 0)}</span>
+          </div>
+          {/* Red Gems (earned from town quests; used at NPC bazaar) */}
+          <div className="flex items-center gap-1 px-1 py-0 border border-red-400/50 bg-red-500/10 shrink-0" title={getLocale() === "es" ? "Gemas Rojas — recompensas de misiones" : "Red Gems — quest rewards"}>
+            <span className="text-red-300 text-[10px] leading-none">♦</span>
+            <span className="font-display text-[10px] font-bold text-red-100 leading-none" data-testid="hud-red-gems">{fmt(state.red_gems || 0)}</span>
           </div>
           {/* Skills shortcut → open Skills tab */}
           <button
@@ -1896,7 +1906,8 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor, onBuyGem }) {
             {GEM_UPGRADE_KEYS.map((key) => {
               const cfg = GEM_UPGRADES[key];
               const lvl = state.gem_upgrades?.[key] || 0;
-              const maxed = lvl >= cfg.maxLevel;
+              const isInfinite = !Number.isFinite(cfg.maxLevel);
+              const maxed = !isInfinite && lvl >= cfg.maxLevel;
               const cost = maxed ? 0 : cfg.cost(lvl);
               let curEff = "—", nxtEff = "—";
               if (key === "spawn_gem") {
@@ -1905,6 +1916,9 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor, onBuyGem }) {
               } else if (key === "money_gem") {
                 curEff = `×${cfg.multiplier(lvl).toFixed(2)}`;
                 nxtEff = maxed ? "—" : `×${cfg.multiplier(lvl + 1).toFixed(2)}`;
+              } else if (key === "the_idle_miner") {
+                curEff = `×${cfg.xpMultiplier(lvl).toFixed(2)} XP`;
+                nxtEff = `×${cfg.xpMultiplier(lvl + 1).toFixed(2)} XP`;
               }
               return (
                 <div key={key} className="border border-cyan-300/30 bg-black/30 p-2 space-y-1" data-testid={`gem-upgrade-${key}`}>
@@ -1913,7 +1927,7 @@ function UpgradeShopPanel({ state, onBuy, onBuyExtractor, onBuyGem }) {
                       <span className="text-cyan-300 text-sm">{cfg.icon}</span>
                       <p className="font-mono text-[10px] uppercase tracking-wider text-cyan-100 truncate">{tCfg("gem_upgrades", key, "name", cfg.name)}</p>
                     </div>
-                    <p className="font-mono text-[9px] text-cyan-300">{lvl}/{cfg.maxLevel}</p>
+                    <p className="font-mono text-[9px] text-cyan-300">{lvl}{isInfinite ? "/∞" : `/${cfg.maxLevel}`}</p>
                   </div>
                   <p className="font-mono text-[9px] text-white/55 leading-snug">{tCfg("gem_upgrades", key, "desc", cfg.desc)}</p>
                   <div className="flex justify-between font-mono text-[9px]">
@@ -2596,18 +2610,24 @@ function SettingsPanel({ saveNow, logout }) {
   );
 }
 
-// ---------------- AD GEM BUTTON (visible from main HUD; 10m cooldown) ----------------
+// ---------------- AD GEM BUTTON (visible from main HUD; 10m cooldown, daily cap) ----------------
 function AdGemButton({ onCredited }) {
   useLocale();
   const [ready, setReady] = useState(true);
   const [secs, setSecs] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [reward, setReward] = useState(5);            // dynamic — scales with level (lv7+)
+  const [adsLeft, setAdsLeft] = useState(20);
+  const [adsMax, setAdsMax] = useState(20);
 
   const refresh = async () => {
     try {
       const { data } = await api.get("/ads/reward/status");
       setReady(!!data.ready);
       setSecs(data.seconds_left || 0);
+      setReward(data.next_reward_gems || 5);
+      setAdsLeft(data.ads_left_today != null ? data.ads_left_today : 20);
+      setAdsMax(data.ads_max_per_day || 20);
     } catch (_) {}
   };
 
@@ -2623,7 +2643,7 @@ function AdGemButton({ onCredited }) {
   }, []);
 
   const watch = async () => {
-    if (!ready || busy) return;
+    if (!ready || busy || adsLeft <= 0) return;
     setBusy(true);
     const r = await admob.showRewarded();
     if (!r.rewarded) {
@@ -2633,9 +2653,10 @@ function AdGemButton({ onCredited }) {
     }
     try {
       const { data } = await api.post("/ads/reward/claim");
-      toast.success(tr("ads.reward_credited"));
+      toast.success(tr("ads.reward_credited"), { description: `+${data.gems_credited} ♦` });
       setReady(false);
       setSecs(10 * 60);
+      setAdsLeft(data.ads_left_today != null ? data.ads_left_today : Math.max(0, adsLeft - 1));
       onCredited && onCredited();
     } catch (e) {
       toast.error(tr("ads.error"));
@@ -2644,25 +2665,29 @@ function AdGemButton({ onCredited }) {
     }
   };
 
-  const fmtTime = (n) => {
-    const m = Math.floor(n / 60);
-    const s = n % 60;
-    return tr("ads.cooldown", { m, s });
-  };
-
+  const noAdsLeft = adsLeft <= 0;
+  const disabled = !ready || busy || noAdsLeft;
+  const label = busy ? "..."
+              : noAdsLeft ? `0/${adsMax}`
+              : !ready    ? `${Math.floor(secs/60)}:${String(secs%60).padStart(2,"0")}`
+              : `▶ +${reward} ♦`;
+  const title = noAdsLeft
+    ? (getLocale() === "es" ? `Límite diario (${adsMax} anuncios) alcanzado` : `Daily limit (${adsMax} ads) reached`)
+    : ready ? tr("ads.watch_for_gems")
+            : tr("ads.cooldown", { m: Math.floor(secs/60), s: secs%60 });
   return (
     <button
       onClick={watch}
-      disabled={!ready || busy}
-      title={ready ? tr("ads.watch_for_gems") : fmtTime(secs)}
+      disabled={disabled}
+      title={title}
       className={`px-1 py-0.5 border font-mono text-[8px] tracking-widest leading-none shrink-0 ${
-        ready
-          ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-200 hover:bg-emerald-400 hover:text-black"
-          : "border-white/15 bg-black/40 text-white/40"
+        disabled
+          ? "border-white/15 bg-black/40 text-white/40"
+          : "border-emerald-400/60 bg-emerald-400/10 text-emerald-200 hover:bg-emerald-400 hover:text-black"
       }`}
       data-testid="ad-gem-btn"
     >
-      {busy ? "..." : ready ? "▶ +5 ♦" : `${Math.floor(secs/60)}:${String(secs%60).padStart(2,"0")}`}
+      {label}
     </button>
   );
 }

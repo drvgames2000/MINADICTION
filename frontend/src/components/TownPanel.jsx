@@ -69,53 +69,78 @@ function fmtCountdown(ms) {
 
 // ─────────────────────────────────────────────────────────────────
 // QUESTS SUB-TAB
+// Each quest now refreshes on its OWN timer (refresh_ms). On refresh the
+// snapshot is reset and the claimed flag is cleared. Quests are not tied to
+// a calendar date anymore — they reset relative to the player's last claim.
 // ─────────────────────────────────────────────────────────────────
 function QuestsTab({ state, setState, userId }) {
-  // Reseed quests when the date changes OR the stored quests don't match the
-  // current player level's eligible pool (e.g. after levelling up past a tier).
+  // Seed missing quests + auto-refresh on tick if expired.
   useEffect(() => {
     if (!state) return;
-    const today = todayStr();
+    const now = Date.now();
     const cur = state.town || {};
-    const playerLevel = state.level || 1;
-    const sameDate = cur.quests_date === today;
-    const validShape = Array.isArray(cur.quests) && cur.quests.length === 3;
-    // Re-seed if any current quest is no longer eligible for player's level
-    const allEligible = validShape && cur.quests.every((q) => {
-      const ref = POOL_BY_ID[q.id];
-      return ref && playerLevel >= ref.min_level;
+    const stored = Array.isArray(cur.quests) ? cur.quests : [];
+    const next = QUEST_POOL.map((def) => {
+      const ex = stored.find((q) => q.id === def.id);
+      const expired = !ex || !ex.refresh_at || ex.refresh_at <= now;
+      if (expired) {
+        return {
+          id: def.id,
+          goal_type: def.goal_type,
+          goal: def.goal,
+          reward_kind: def.reward_kind,
+          reward: def.reward,
+          reward_extra: def.reward_extra || null,
+          refresh_ms: def.refresh_ms,
+          refresh_at: now + def.refresh_ms,
+          snapshot: makeQuestSnapshot(state.stats),
+          claimed: false,
+        };
+      }
+      return ex;
     });
-    if (sameDate && validShape && allEligible) return;
-    const picked = pickDailyQuests(userId || "anon", today, playerLevel);
-    const seeded = picked.map((q) => ({
-      id: q.id,
-      tier: q.tier,
-      goal_type: q.goal_type,
-      goal: q.goal,
-      reward_kind: q.reward_kind,
-      reward: q.reward,
-      snapshot: makeQuestSnapshot(state.stats),
-      claimed: false,
-    }));
+    // Only commit if something changed
+    const same = stored.length === next.length && stored.every((q, i) =>
+      q.id === next[i].id && q.refresh_at === next[i].refresh_at && q.claimed === next[i].claimed
+    );
+    if (same) return;
     setState((prev) => ({
       ...prev,
-      town: { ...(prev.town || {}), quests_date: today, quests: seeded },
+      town: { ...(prev.town || {}), quests: next },
     }));
-  }, [state?.town?.quests_date, userId, state?.level]);
+  }, [state?.town?.quests?.length, userId]);
 
+  // Refresh tick every 30s for countdowns; also re-evaluates expired quests.
   const [, setTick] = useState(0);
   useEffect(() => {
-    const id = setInterval(() => setTick((x) => x + 1), 30000);
+    const id = setInterval(() => {
+      setTick((x) => x + 1);
+      // Trigger re-seed if any quest expired since last render.
+      const now = Date.now();
+      const stored = (state?.town?.quests) || [];
+      const expiredAny = stored.some((q) => q.refresh_at && q.refresh_at <= now);
+      if (expiredAny) {
+        setState((prev) => {
+          const cur = (prev.town?.quests) || [];
+          const updated = cur.map((q) => {
+            if (q.refresh_at && q.refresh_at <= Date.now()) {
+              return {
+                ...q,
+                refresh_at: Date.now() + q.refresh_ms,
+                snapshot: makeQuestSnapshot(prev.stats),
+                claimed: false,
+              };
+            }
+            return q;
+          });
+          return { ...prev, town: { ...(prev.town || {}), quests: updated } };
+        });
+      }
+    }, 30000);
     return () => clearInterval(id);
-  }, []);
+  }, [state?.town?.quests]);
 
   const quests = state?.town?.quests || [];
-  const msToTomorrow = () => {
-    const d = new Date();
-    const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0));
-    return t.getTime() - d.getTime();
-  };
-  const cd = fmtCountdown(msToTomorrow());
   const loc = getLocale();
 
   const claim = (qid) => {
@@ -131,46 +156,61 @@ function QuestsTab({ state, setState, userId }) {
         return prev;
       }
       list[idx] = { ...q, claimed: true };
-      const unit = q.reward_kind === "gems" ? "♦" : (loc === "es" ? "monedas" : "coins");
-      toast.success(tr("town.quests.claim_toast", { n: q.reward, unit }));
-      const updated = {
-        ...prev,
-        town: { ...(prev.town || {}), quests: list },
-      };
-      if (q.reward_kind === "gems") updated.gems = (prev.gems || 0) + q.reward;
-      else updated.coins = (prev.coins || 0) + q.reward;
+      const updated = { ...prev, town: { ...(prev.town || {}), quests: list } };
+      // Primary reward
+      const primaryAmt = q.reward;
+      if (q.reward_kind === "red_gems") updated.red_gems = (prev.red_gems || 0) + primaryAmt;
+      else if (q.reward_kind === "gems") updated.gems = (prev.gems || 0) + primaryAmt;
+      else updated.coins = (prev.coins || 0) + primaryAmt;
+      const unitPrimary = q.reward_kind === "red_gems" ? "♦R" : q.reward_kind === "gems" ? "♦" : (loc === "es" ? "monedas" : "coins");
+      let toastDesc = `+${primaryAmt} ${unitPrimary}`;
+      // Secondary reward
+      if (q.reward_extra && q.reward_extra.amount > 0) {
+        const ex = q.reward_extra;
+        if (ex.kind === "gems")     updated.gems     = (updated.gems || 0)     + ex.amount;
+        if (ex.kind === "red_gems") updated.red_gems = (updated.red_gems || 0) + ex.amount;
+        if (ex.kind === "coins")    updated.coins    = (updated.coins || 0)    + ex.amount;
+        const unitEx = ex.kind === "red_gems" ? "♦R" : ex.kind === "gems" ? "♦" : (loc === "es" ? "monedas" : "coins");
+        toastDesc += ` · +${ex.amount} ${unitEx}`;
+      }
+      toast.success(tr("town.quests.claim_done"), { description: toastDesc });
       return updated;
     });
   };
 
   return (
     <div className="space-y-2" data-testid="town-quests-panel">
-      <p className="font-mono text-[10px] text-white/40">{tr("town.quests.hint")}</p>
-      <p className="font-mono text-[9px] text-amber-200/60" data-testid="quests-refresh-countdown">
-        {tr("town.quests.refresh_in", { h: cd.h, m: cd.m })}
-      </p>
+      <p className="font-mono text-[10px] text-white/40">{tr("town.quests.hint_v2")}</p>
       {quests.length === 0 && <p className="font-mono text-[10px] text-white/30">{tr("town.quests.empty")}</p>}
       {quests.map((q) => {
-        const cfg = POOL_BY_ID[q.id];
-        if (!cfg) return null;
         const cur = questProgress(q, state.stats || {});
         const pct = Math.min(100, (cur / q.goal) * 100);
         const ready = cur >= q.goal && !q.claimed;
-        const tierColor = TIER_COLORS[q.tier] || TIER_COLORS.easy;
+        // Per-quest refresh countdown
+        const msLeft = Math.max(0, (q.refresh_at || 0) - Date.now());
+        const cd = fmtCountdown(msLeft);
+        const refreshHours = Math.round(q.refresh_ms / 3600000);
+        const tierColor =
+          refreshHours >= 24 ? TIER_COLORS.legendary :
+          refreshHours >= 6  ? TIER_COLORS.hard :
+                               TIER_COLORS.medium;
         return (
           <div key={q.id} className={`border ${tierColor.border} ${tierColor.bg} p-2 space-y-1`} data-testid={`quest-${q.id}`}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className={`px-1 py-0 border ${tierColor.border} ${tierColor.text} font-mono text-[8px] tracking-widest uppercase`}>
-                  {TIER_LABEL[q.tier]?.[loc] || q.tier}
+                  {refreshHours >= 24 ? "24H" : refreshHours >= 6 ? "6H" : "1H"}
                 </span>
                 <p className="font-mono text-[10.5px] uppercase tracking-wider text-amber-100 truncate">
                   {tCfg("quests", q.id, "name", q.id)}
                 </p>
               </div>
-              <p className={`font-display text-[10px] font-black ${q.reward_kind === "gems" ? "text-cyan-300" : "text-amber-300"} shrink-0`}>
-                +{fmt(q.reward)} {q.reward_kind === "gems" ? "♦" : "◆"}
-              </p>
+              <div className="flex items-center gap-1 shrink-0">
+                <p className="font-display text-[10px] font-black text-red-300">+{fmt(q.reward)} ♦R</p>
+                {q.reward_extra && q.reward_extra.amount > 0 && (
+                  <p className="font-display text-[10px] font-black text-cyan-300">+{fmt(q.reward_extra.amount)} ♦</p>
+                )}
+              </div>
             </div>
             <div className="h-1.5 bg-white/10 overflow-hidden">
               <div
@@ -181,6 +221,9 @@ function QuestsTab({ state, setState, userId }) {
             <div className="flex items-center justify-between">
               <p className="font-mono text-[9px] text-white/50">
                 {tr("town.quests.progress", { cur: fmt(Math.min(cur, q.goal)), tgt: fmt(q.goal) })}
+              </p>
+              <p className="font-mono text-[8.5px] text-white/40">
+                {q.claimed ? tr("town.quests.next_in", { h: cd.h, m: cd.m }) : ""}
               </p>
               <button
                 onClick={() => claim(q.id)}
@@ -268,14 +311,17 @@ function NpcShopTab({ state, setState }) {
       if (!offer || offer.bought) return prev;
       const cfg = NPC_BY_ID[offer.id];
       if (!cfg) return prev;
-      if (cfg.price_kind === "gems" && (prev.gems || 0) < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
-      if (cfg.price_kind === "coins" && (prev.coins || 0) < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
+      const have = cfg.price_kind === "red_gems" ? (prev.red_gems || 0)
+                 : cfg.price_kind === "gems"     ? (prev.gems || 0)
+                 :                                  (prev.coins || 0);
+      if (have < cfg.price) { toast.error(tr("town.shop.too_poor")); return prev; }
       const newBuffs = applyPotion(cfg, prev);
       list[slot] = { ...offer, bought: true };
       const minutes = Math.round(cfg.payload.duration_ms / 60000);
       toast.success(tr("town.shop.activated", { name: tCfg("npc_offers", offer.id, "name", offer.id), m: minutes }));
       const next = { ...prev, buffs: newBuffs, town: { ...(prev.town || {}), shop: list } };
-      if (cfg.price_kind === "gems") next.gems = (prev.gems || 0) - cfg.price;
+      if (cfg.price_kind === "red_gems") next.red_gems = (prev.red_gems || 0) - cfg.price;
+      else if (cfg.price_kind === "gems") next.gems = (prev.gems || 0) - cfg.price;
       else next.coins = (prev.coins || 0) - cfg.price;
       return next;
     });
@@ -291,9 +337,11 @@ function NpcShopTab({ state, setState }) {
         {shop.map((offer) => {
           const cfg = NPC_BY_ID[offer.id];
           if (!cfg) return null;
-          const isGemPrice = cfg.price_kind === "gems";
-          const canAfford = isGemPrice ? (state.gems || 0) >= cfg.price : (state.coins || 0) >= cfg.price;
-          const priceIcon = isGemPrice ? "♦" : "◆";
+          const isRed  = cfg.price_kind === "red_gems";
+          const isGem  = cfg.price_kind === "gems";
+          const have = isRed ? (state.red_gems || 0) : isGem ? (state.gems || 0) : (state.coins || 0);
+          const canAfford = have >= cfg.price;
+          const priceIcon = isRed ? "♦R" : isGem ? "♦" : "◆";
           return (
             <div
               key={offer.slot}
@@ -313,7 +361,7 @@ function NpcShopTab({ state, setState }) {
                   offer.bought
                     ? "border-white/15 text-white/30 cursor-not-allowed"
                     : canAfford
-                    ? "border-cyan-300 bg-cyan-300/10 text-cyan-100 hover:bg-cyan-300 hover:text-black"
+                    ? "border-red-300/60 bg-red-400/10 text-red-100 hover:bg-red-400 hover:text-black"
                     : "border-white/15 text-white/30 cursor-not-allowed"
                 }`}
                 data-testid={`npc-buy-${offer.slot}`}

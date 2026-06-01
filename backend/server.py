@@ -149,6 +149,8 @@ def new_game_state(user_id: str) -> dict:
         "level": 1,
         "xp": 0,
         "coins": 0,
+        "gems": 0,
+        "red_gems": 0,
         "inventory": dict(DEFAULT_INVENTORY),
         "mineral_progress": dict(DEFAULT_PROGRESS),
         "automine": dict(DEFAULT_AUTOMINE),
@@ -158,7 +160,6 @@ def new_game_state(user_id: str) -> dict:
         "sell_locks": {},
         "extractors": dict(DEFAULT_EXTRACTORS),
         "hand_mine_count": dict(DEFAULT_HAND_MINE_COUNT),
-        "gems": 0,
         "skills": dict(DEFAULT_SKILLS),
         "gem_upgrades": dict(DEFAULT_GEM_UPGRADES),
         "gem_mine_state": {"tray": 0, "last_gen_at": None},
@@ -279,6 +280,8 @@ class GameStateIn(BaseModel):
     level: int
     xp: int
     coins: int
+    gems: int = 0
+    red_gems: int = 0
     inventory: Dict[str, int]
     stats: dict
     achievements: List[str]
@@ -291,6 +294,7 @@ class GameStateIn(BaseModel):
     extractors: Dict[str, int] = {}
     hand_mine_count: Dict[str, int] = {}
     gems: int = 0
+    red_gems: int = 0
     skills: Dict[str, int] = {}
     gem_upgrades: Dict[str, int] = {}
     gem_mine_state: dict = {}  # { tray: int, last_gen_at: iso }
@@ -534,46 +538,102 @@ async def verify_play_purchase(body: PlayVerifyBody, user: dict = Depends(get_cu
 # ============================================================================
 AD_REWARD_GEMS = 5
 AD_REWARD_COOLDOWN_S = 10 * 60  # 10 minutes
+AD_MAX_PER_DAY = 20             # max rewarded ads per UTC day
+AD_LEVEL_BONUS_THRESHOLD = 7    # at lvl 7 the reward starts scaling
+
+def _ad_reward_for_level(level: int) -> int:
+    """Reward = 5 + max(0, level - 6).
+    Lv1..6 = 5 gems. Lv7 = 6, Lv8 = 7, … Lv50 = 49, Lv100 = 99.
+    """
+    return AD_REWARD_GEMS + max(0, int(level or 1) - (AD_LEVEL_BONUS_THRESHOLD - 1))
 
 @api_router.get("/ads/reward/status")
 async def ad_reward_status(user: dict = Depends(get_current_user)):
     doc = await db.ad_rewards.find_one({"_id": user["id"]})
     now = datetime.now(timezone.utc)
+    # Read current ad count + level for the next reward preview.
+    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0, "level": 1})
+    level = (state or {}).get("level") or 1
+    next_reward = _ad_reward_for_level(level)
+    # Daily counter: reset if last_claim was on a different UTC day.
+    today = now.strftime("%Y-%m-%d")
+    claims_today = 0
+    if doc:
+        if doc.get("counter_date") == today:
+            claims_today = int(doc.get("claims_today") or 0)
+    ads_left_today = max(0, AD_MAX_PER_DAY - claims_today)
     ready_at = doc.get("ready_at") if doc else None
     if not ready_at:
-        return {"ready": True, "seconds_left": 0}
+        return {"ready": ads_left_today > 0, "seconds_left": 0,
+                "next_reward_gems": next_reward,
+                "ads_left_today": ads_left_today,
+                "ads_max_per_day": AD_MAX_PER_DAY}
     if isinstance(ready_at, str):
         try:
             ready_at = datetime.fromisoformat(ready_at)
         except Exception:
-            return {"ready": True, "seconds_left": 0}
+            return {"ready": ads_left_today > 0, "seconds_left": 0,
+                    "next_reward_gems": next_reward,
+                    "ads_left_today": ads_left_today,
+                    "ads_max_per_day": AD_MAX_PER_DAY}
     diff = (ready_at - now).total_seconds()
     if diff <= 0:
-        return {"ready": True, "seconds_left": 0}
-    return {"ready": False, "seconds_left": int(diff)}
+        return {"ready": ads_left_today > 0, "seconds_left": 0,
+                "next_reward_gems": next_reward,
+                "ads_left_today": ads_left_today,
+                "ads_max_per_day": AD_MAX_PER_DAY}
+    return {"ready": False, "seconds_left": int(diff),
+            "next_reward_gems": next_reward,
+            "ads_left_today": ads_left_today,
+            "ads_max_per_day": AD_MAX_PER_DAY}
 
 @api_router.post("/ads/reward/claim")
 async def ad_reward_claim(user: dict = Depends(get_current_user)):
     doc = await db.ad_rewards.find_one({"_id": user["id"]})
     now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    # Per-day cap
+    claims_today = 0
+    counter_date = today
     if doc:
+        if doc.get("counter_date") == today:
+            claims_today = int(doc.get("claims_today") or 0)
+        else:
+            counter_date = today
+        if claims_today >= AD_MAX_PER_DAY:
+            raise HTTPException(429, f"Daily ad limit reached ({AD_MAX_PER_DAY})")
         ready_at = doc.get("ready_at")
         if isinstance(ready_at, str):
             try: ready_at = datetime.fromisoformat(ready_at)
             except Exception: ready_at = None
         if ready_at and ready_at > now:
             raise HTTPException(429, "Cooldown active")
+    # Compute level-scaled reward
+    state = await db.game_states.find_one({"user_id": user["id"]}, {"_id": 0, "level": 1})
+    level = (state or {}).get("level") or 1
+    reward = _ad_reward_for_level(level)
     next_ready = (now + timedelta(seconds=AD_REWARD_COOLDOWN_S)).isoformat()
     await db.game_states.update_one(
         {"user_id": user["id"]},
-        {"$inc": {"gems": AD_REWARD_GEMS}},
+        {"$inc": {"gems": reward}},
     )
     await db.ad_rewards.update_one(
         {"_id": user["id"]},
-        {"$set": {"ready_at": next_ready, "last_claim_at": now.isoformat()}},
+        {"$set": {
+            "ready_at": next_ready,
+            "last_claim_at": now.isoformat(),
+            "counter_date": counter_date,
+            "claims_today": claims_today + 1,
+        }},
         upsert=True,
     )
-    return {"ok": True, "gems_credited": AD_REWARD_GEMS, "next_ready_at": next_ready}
+    return {
+        "ok": True,
+        "gems_credited": reward,
+        "next_ready_at": next_ready,
+        "ads_left_today": max(0, AD_MAX_PER_DAY - claims_today - 1),
+        "ads_max_per_day": AD_MAX_PER_DAY,
+    }
 
 # ============================================================================
 # DAILY LOGIN STREAK — Player can claim +♦ once per UTC day. Streak progresses

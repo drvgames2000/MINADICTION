@@ -3,70 +3,52 @@
 // ─────────────────────────────────────────────────────────────────
 
 // ─── DAILY QUEST POOL ────────────────────────────────────────────
-// Tiered pool. Tier name → list of quests. Each tier requires the player
-// to be at least `min_level`. Reward scales with difficulty.
-// goal_type maps onto stats deltas; see questProgress() in TownPanel.
+// New mining-only model: 3 fixed quests, each with its own REFRESH INTERVAL.
+// All three goals are total_mined-deltas; the snapshot resets on every refresh.
+// reward_kind: "red_gems" | "gems" | "coins"
+// reward_extra (optional): { kind, amount } — secondary reward (e.g. normal gems)
 export const QUEST_POOL = [
-  // Easy tier — always available
-  { id: "mine_50",     tier: "easy",   min_level: 1,  goal_type: "total_mined",        goal: 50,     reward_kind: "coins", reward: 500 },
-  { id: "coins_5k",    tier: "easy",   min_level: 1,  goal_type: "total_coins_earned", goal: 5_000,  reward_kind: "coins", reward: 1_500 },
-  { id: "xp_5k",       tier: "easy",   min_level: 1,  goal_type: "total_xp_earned",    goal: 5_000,  reward_kind: "coins", reward: 2_500 },
-  // Medium — unlocks at lvl 7
-  { id: "mine_200",    tier: "medium", min_level: 7,  goal_type: "total_mined",        goal: 200,    reward_kind: "gems",  reward: 8 },
-  { id: "rare_1",      tier: "medium", min_level: 7,  goal_type: "rare_or_above",      goal: 1,      reward_kind: "gems",  reward: 10 },
-  { id: "coins_50k",   tier: "medium", min_level: 7,  goal_type: "total_coins_earned", goal: 50_000, reward_kind: "gems",  reward: 12 },
-  { id: "xp_50k",      tier: "medium", min_level: 7,  goal_type: "total_xp_earned",    goal: 50_000, reward_kind: "gems",  reward: 15 },
-  // Hard — unlocks at lvl 15
-  { id: "mine_500",    tier: "hard",   min_level: 15, goal_type: "total_mined",        goal: 500,    reward_kind: "gems",  reward: 25 },
-  { id: "rare_5",      tier: "hard",   min_level: 15, goal_type: "rare_or_above",      goal: 5,      reward_kind: "gems",  reward: 30 },
-  { id: "epic_1",      tier: "hard",   min_level: 15, goal_type: "epic_or_above",      goal: 1,      reward_kind: "gems",  reward: 40 },
-  { id: "coins_500k",  tier: "hard",   min_level: 15, goal_type: "total_coins_earned", goal: 500_000,reward_kind: "gems",  reward: 35 },
-  // Epic — unlocks at lvl 25
-  { id: "mine_2k",     tier: "epic",   min_level: 25, goal_type: "total_mined",        goal: 2_000,  reward_kind: "gems",  reward: 75 },
-  { id: "epic_3",      tier: "epic",   min_level: 25, goal_type: "epic_or_above",      goal: 3,      reward_kind: "gems",  reward: 100 },
-  { id: "xp_1m",       tier: "epic",   min_level: 25, goal_type: "total_xp_earned",    goal: 1_000_000, reward_kind: "gems", reward: 80 },
-  // Legendary — unlocks at lvl 40
-  { id: "legendary_1", tier: "legendary", min_level: 40, goal_type: "legendary_or_above", goal: 1,    reward_kind: "gems",  reward: 200 },
-  { id: "mine_10k",    tier: "legendary", min_level: 40, goal_type: "total_mined",        goal: 10_000, reward_kind: "gems",  reward: 150 },
+  {
+    id: "mine_1k",
+    goal_type: "total_mined",
+    goal: 1_000,
+    refresh_ms: 60 * 60 * 1000,            // 1 hour
+    reward_kind: "red_gems",
+    reward: 2,
+  },
+  {
+    id: "mine_5k",
+    goal_type: "total_mined",
+    goal: 5_000,
+    refresh_ms: 6 * 60 * 60 * 1000,        // 6 hours
+    reward_kind: "red_gems",
+    reward: 5,
+  },
+  {
+    id: "mine_25k",
+    goal_type: "total_mined",
+    goal: 25_000,
+    refresh_ms: 24 * 60 * 60 * 1000,       // 24 hours
+    reward_kind: "red_gems",
+    reward: 25,
+    reward_extra: { kind: "gems", amount: 25 },
+  },
 ];
 
-// Pick 3 daily quests for the player based on their level. Prefer the highest
-// 3 tiers they qualify for; seeded by user+date so it's stable across refreshes.
+// All 3 quests are always assigned to the player. They run on independent
+// timers and are reseeded with a fresh snapshot every time `now >= refresh_at`.
+// (Difference vs v1: no random pool selection; player level no longer gates them.)
 export function pickDailyQuests(userId, dateStr, playerLevel = 1) {
-  const eligible = QUEST_POOL.filter((q) => playerLevel >= q.min_level);
-  if (eligible.length === 0) return [];
-  // Group by tier, in difficulty order
-  const TIER_ORDER = ["legendary", "epic", "hard", "medium", "easy"];
-  const byTier = TIER_ORDER.map((t) => eligible.filter((q) => q.tier === t)).filter((arr) => arr.length > 0);
-  // Stable hash from user+date for deterministic picks within the day
-  let h = 0;
-  const s = `${userId}|${dateStr}`;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
-  const out = [];
-  // Pick 1 quest from each of the top-3 available tiers, falling back to lower
-  // tiers if the player doesn't qualify for 3 distinct tiers yet.
-  let salt = 0;
-  for (const tierArr of byTier) {
-    if (out.length >= 3) break;
-    const idx = Math.abs(h + salt * 17) % tierArr.length;
-    out.push(tierArr[idx]);
-    salt++;
-  }
-  // If we still don't have 3, pull more from the highest tier we got.
-  while (out.length < 3 && byTier.length > 0) {
-    const t = byTier[0];
-    const idx = Math.abs(h + salt * 23) % t.length;
-    const cand = t[idx];
-    if (!out.find((q) => q.id === cand.id)) out.push(cand);
-    salt++;
-    if (salt > 50) break; // safety
-  }
-  return out.slice(0, 3);
+  // Kept for backwards compatibility with TownPanel callers.
+  void userId; void dateStr; void playerLevel;
+  return QUEST_POOL;
 }
 
 // ─── NPC SHOP — POTIONS / BUFFS ──────────────────────────────────
-// All offers are consumable items that grant temporary buffs. Bought with gems
-// (premium feel) — no more mineral/gem bundles.
+// All offers are consumable items that grant temporary buffs. Bought with
+// RED GEMS (earned from town quests) — see QUEST_POOL above. There is no
+// other source of red gems, so the bazaar is now a closed economy of
+// quest-effort → potion-power.
 // kind: "buff_xp" | "buff_gold" | "buff_spawn" | "buff_rarity"
 // payload.duration_ms — how long the buff lasts after activation
 // payload.mult — multiplier applied during the buff window
@@ -74,16 +56,16 @@ export function pickDailyQuests(userId, dateStr, playerLevel = 1) {
 //                            push spawned cells (capped at unlocked milestones)
 export const NPC_SHOP_POOL = [
   // XP potions
-  { id: "potion_xp_30m",   kind: "buff_xp",     price_kind: "gems", price: 15,  payload: { duration_ms: 30 * 60 * 1000, mult: 2 } },
-  { id: "potion_xp_1h",    kind: "buff_xp",     price_kind: "gems", price: 40,  payload: { duration_ms: 60 * 60 * 1000, mult: 2 } },
-  { id: "potion_mega_xp",  kind: "buff_xp",     price_kind: "gems", price: 100, payload: { duration_ms: 60 * 60 * 1000, mult: 3 } },
+  { id: "potion_xp_30m",   kind: "buff_xp",     price_kind: "red_gems", price: 4,  payload: { duration_ms: 30 * 60 * 1000, mult: 2 } },
+  { id: "potion_xp_1h",    kind: "buff_xp",     price_kind: "red_gems", price: 10, payload: { duration_ms: 60 * 60 * 1000, mult: 2 } },
+  { id: "potion_mega_xp",  kind: "buff_xp",     price_kind: "red_gems", price: 25, payload: { duration_ms: 60 * 60 * 1000, mult: 3 } },
   // Gold potions
-  { id: "potion_gold_30m", kind: "buff_gold",   price_kind: "gems", price: 15,  payload: { duration_ms: 30 * 60 * 1000, mult: 2 } },
-  { id: "potion_gold_1h",  kind: "buff_gold",   price_kind: "gems", price: 40,  payload: { duration_ms: 60 * 60 * 1000, mult: 2 } },
+  { id: "potion_gold_30m", kind: "buff_gold",   price_kind: "red_gems", price: 4,  payload: { duration_ms: 30 * 60 * 1000, mult: 2 } },
+  { id: "potion_gold_1h",  kind: "buff_gold",   price_kind: "red_gems", price: 10, payload: { duration_ms: 60 * 60 * 1000, mult: 2 } },
   // Spawn-speed potions
-  { id: "potion_spawn_30m",kind: "buff_spawn",  price_kind: "gems", price: 20,  payload: { duration_ms: 30 * 60 * 1000, mult: 2 } },
+  { id: "potion_spawn_30m",kind: "buff_spawn",  price_kind: "red_gems", price: 5,  payload: { duration_ms: 30 * 60 * 1000, mult: 2 } },
   // Rarity boost
-  { id: "potion_rarity",   kind: "buff_rarity", price_kind: "gems", price: 50,  payload: { duration_ms: 15 * 60 * 1000, rarity_tier_bonus: 1 } },
+  { id: "potion_rarity",   kind: "buff_rarity", price_kind: "red_gems", price: 12, payload: { duration_ms: 15 * 60 * 1000, rarity_tier_bonus: 1 } },
 ];
 
 export const SHOP_ROTATE_INTERVAL_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -152,4 +134,13 @@ export function buffMult(state, kind) {
 }
 export function buffRarityTierBonus(state) {
   return isBuffActive(state, "rarity") ? (state.buffs.rarity.tier_bonus || 0) : 0;
+}
+
+// ─── THE IDLE MINER (gem upgrade) ────────────────────────────────
+// Infinite-level XP multiplier. Each level multiplies XP gain by 1.01.
+// Cost(L0→L1) = 1 gem; +1 gem each subsequent level (L9→L10 = 10 gems, etc.).
+// Effect compounds with all other XP modifiers (relics, cosmetics, potions).
+export function idleMinerXpMult(state) {
+  const lvl = state?.gem_upgrades?.the_idle_miner || 0;
+  return Math.pow(1.01, lvl);
 }
