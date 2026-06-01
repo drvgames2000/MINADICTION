@@ -7,7 +7,7 @@
 //   null      → still resolving auth state (loading)
 //   false     → not signed in
 //   { id, email, username, photoURL } → signed in (id === Firebase uid)
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { onAuth, signInGoogle, signOutGoogle } from "../lib/firebase";
 import { ensureUserProfile } from "../lib/firestoreStore";
 
@@ -57,8 +57,13 @@ export function AuthProvider({ children }) {
     setUser(false);
   };
 
+  // Memoise the context value so consumers don't re-render when the parent
+  // re-renders. `login`/`logout` are stable closures (no deps), so the value
+  // only changes when `user` or `loading` actually change.
+  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading]);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

@@ -1781,7 +1781,7 @@ function LeaderboardPanel({ rows, me, equippedFrame }) {
           const ringCls = isMe && equippedFrame ? (FRAME_RING[equippedFrame] || "") : "";
           const frameCls = isMe && equippedFrame ? FRAME_CLASS[equippedFrame] : null;
           return (
-            <div key={i} className={`flex items-center justify-between px-2 py-1.5 border ${isMe ? "border-amber-300/50 bg-amber-300/5" : "border-white/5"} ${ringCls}`}>
+            <div key={r.uid || r.username || i} className={`flex items-center justify-between px-2 py-1.5 border ${isMe ? "border-amber-300/50 bg-amber-300/5" : "border-white/5"} ${ringCls}`}>
               <div className="flex items-center gap-2">
                 <span className="font-display font-black text-amber-300 w-6 text-right">{i + 1}</span>
                 {frameCls && <span className={`profile-frame-badge ${frameCls}`} title="Profile frame" />}
