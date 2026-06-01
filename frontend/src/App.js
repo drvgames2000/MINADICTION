@@ -1,8 +1,7 @@
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
-import Login from "@/pages/Login";
-import Register from "@/pages/Register";
+import LoginGoogle from "@/pages/LoginGoogle";
 import Game from "@/pages/Game";
 import Privacy from "@/pages/Privacy";
 import { Toaster } from "sonner";
@@ -20,10 +19,11 @@ function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<Root />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
+            <Route path="/login" element={<LoginGoogle />} />
             <Route path="/play" element={<Game />} />
             <Route path="/privacy" element={<Privacy />} />
+            {/* Legacy routes redirect to the unified Google login */}
+            <Route path="/register" element={<Navigate to="/login" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

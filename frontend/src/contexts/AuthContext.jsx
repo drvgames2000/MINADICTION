@@ -1,61 +1,64 @@
-import { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { api, formatErr } from "../lib/api";
+// MINADICTION — Firebase-backed Auth context.
+// Replaces the JWT + email/password model with Firebase Authentication
+// (Google Sign-In only). All consumers use `useAuth()` to read the
+// currently signed-in user; nothing else changes.
+//
+// `user` shape:
+//   null      → still resolving auth state (loading)
+//   false     → not signed in
+//   { id, email, username, photoURL } → signed in (id === Firebase uid)
+import { createContext, useContext, useEffect, useState } from "react";
+import { onAuth, signInGoogle, signOutGoogle } from "../lib/firebase";
+import { ensureUserProfile } from "../lib/firestoreStore";
 
 const AuthContext = createContext(null);
 
+function toAppUser(fbUser) {
+  if (!fbUser) return false;
+  return {
+    id: fbUser.uid,
+    uid: fbUser.uid,
+    email: fbUser.email || "",
+    username: fbUser.displayName || (fbUser.email ? fbUser.email.split("@")[0] : "Miner"),
+    photoURL: fbUser.photoURL || "",
+  };
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null); // null = unknown/checking, false = unauth, object = auth
+  const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchMe = useCallback(async () => {
-    const token = localStorage.getItem("mining_token");
-    if (!token) {
-      setUser(false);
+  useEffect(() => {
+    const unsub = onAuth(async (fbUser) => {
+      if (fbUser) {
+        // First-login profile bootstrap (idempotent — merges defaults if doc exists).
+        try { await ensureUserProfile(fbUser); } catch (_) {}
+        setUser(toAppUser(fbUser));
+      } else {
+        setUser(false);
+      }
       setLoading(false);
-      return;
-    }
-    try {
-      const { data } = await api.get("/auth/me");
-      setUser(data);
-    } catch (e) {
-      localStorage.removeItem("mining_token");
-      setUser(false);
-    } finally {
-      setLoading(false);
-    }
+    });
+    return unsub;
   }, []);
 
-  useEffect(() => { fetchMe(); }, [fetchMe]);
-
-  const login = async (email, password) => {
+  const login = async () => {
     try {
-      const { data } = await api.post("/auth/login", { email, password });
-      localStorage.setItem("mining_token", data.token);
-      setUser(data.user);
-      return { ok: true };
+      const fbUser = await signInGoogle();
+      // Profile + setUser will be set by onAuth listener — we just resolve here.
+      return { ok: true, user: toAppUser(fbUser) };
     } catch (e) {
-      return { ok: false, error: formatErr(e.response?.data?.detail) || e.message };
+      return { ok: false, error: e?.message || "Google Sign-In failed" };
     }
   };
 
-  const register = async (email, password, username) => {
-    try {
-      const { data } = await api.post("/auth/register", { email, password, username });
-      localStorage.setItem("mining_token", data.token);
-      setUser(data.user);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: formatErr(e.response?.data?.detail) || e.message };
-    }
-  };
-
-  const logout = () => {
-    localStorage.removeItem("mining_token");
+  const logout = async () => {
+    try { await signOutGoogle(); } catch (_) {}
     setUser(false);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

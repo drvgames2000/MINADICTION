@@ -14,6 +14,11 @@ const DICT = {
     // ─── Common ─────────────────────────────────────────────
     "common.close": "Cerrar",
     "common.cancel": "Cancelar",
+    "login.subtitle": "Inicia sesión con tu cuenta de Google para empezar a minar.",
+    "login.with_google": "Iniciar sesión con Google",
+    "login.busy": "Conectando…",
+    "login.legal_pre": "Al continuar aceptas nuestra",
+    "login.privacy": "Política de Privacidad",
     "common.confirm": "Confirmar",
     "common.lv": "Nv",
     "common.max": "MÁX",
@@ -290,6 +295,11 @@ const DICT = {
     // ─── Common ─────────────────────────────────────────────
     "common.close": "Close",
     "common.cancel": "Cancel",
+    "login.subtitle": "Sign in with your Google account to start mining.",
+    "login.with_google": "Sign in with Google",
+    "login.busy": "Connecting…",
+    "login.legal_pre": "By continuing you agree to our",
+    "login.privacy": "Privacy Policy",
     "common.confirm": "Confirm",
     "common.lv": "Lv",
     "common.max": "MAX",

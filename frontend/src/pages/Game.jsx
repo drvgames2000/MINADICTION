@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useCallback, memo } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
+import { fetchUserState, updateUserState, fetchLeaderboard } from "../lib/firestoreStore";
 import * as playBilling from "../lib/playBilling";
 import * as admob from "../lib/admob";
 import { OfflineSummaryModal } from "../components/OfflineSummaryModal";
@@ -253,14 +254,16 @@ export default function Game() {
     let cancelled = false;
     (async () => {
       try {
-        const { data } = await api.get("/game/state");
+        // Load the full game state from Firestore (replaces /api/game/state).
+        const data = await fetchUserState(user.uid);
         if (cancelled) return;
-        setState(ensureFields(data));
-        if (data?.offline_summary && data.offline_summary.total_units > 0) {
-          setOfflineSummary(data.offline_summary);
-        }
+        if (data) setState(ensureFields(data));
       } catch (_) {}
       try {
+        // Daily streak still lives on the FastAPI backend (server-validated to
+        // prevent client tampering). The endpoint reads the legacy MongoDB
+        // doc; for migrated Firebase users this returns the default empty
+        // streak until we add a Firestore-only streak handler.
         const { data } = await api.get("/daily/status");
         if (cancelled) return;
         setDailyStatus(data);
@@ -280,10 +283,9 @@ export default function Game() {
     setDailyOpen(true);
   }, [initialLoaded, offlineSummary, dailyStatus]);
 
-  // Refresh state.gems after daily claim (server already credited)
+  // Refresh state.gems after daily claim
   const onDailyClaimed = useCallback((res) => {
     setState((prev) => prev ? { ...prev, gems: (prev.gems || 0) + (res?.gems_credited || 0), daily_streak: res?.streak || prev.daily_streak } : prev);
-    // Refetch status so the modal would show claimed_today=true if reopened
     api.get("/daily/status").then(({ data }) => setDailyStatus(data)).catch(() => {});
   }, []);
 
@@ -333,10 +335,18 @@ export default function Game() {
   // All "exit" saves use `navigator.sendBeacon` first (guaranteed delivery during unload),
   // with a `fetch keepalive` fallback. On native Android, the `appStateChange` save uses the
   // normal authenticated fetch since the JS context is still alive when backgrounded.
+  // Auto-save to Firestore. Replaces the old /api/game/state PUT. Firestore
+  // SDK already handles offline buffering + retry, so we don't need
+  // sendBeacon / pagehide gymnastics — the SDK will flush on reconnect.
   const saveState = useCallback(async (s) => {
-    if (!s) return;
-    try { await api.put("/game/state", s); } catch (e) {}
-  }, []);
+    if (!s || !user) return;
+    try {
+      // Strip transient/local-only keys before pushing to Firestore.
+      const { offline_summary, ...persistable } = s;
+      void offline_summary;
+      await updateUserState(user.uid, persistable);
+    } catch (e) { /* offline → SDK will retry */ }
+  }, [user]);
   useEffect(() => {
     if (!state) return;
     const id = setInterval(() => {
@@ -403,12 +413,12 @@ export default function Game() {
     })();
 
     return () => {
-      window.removeEventListener("beforeunload", beaconSave);
-      window.removeEventListener("pagehide", beaconSave);
+      window.removeEventListener("beforeunload", finalSave);
+      window.removeEventListener("pagehide", finalSave);
       document.removeEventListener("visibilitychange", onVisibility);
       if (appUnsub) appUnsub();
     };
-  }, []);
+  }, [saveState]);
 
   // Skill-timer tick — drives the skill-bar timer pills via setSkillTick.
   // (Gem timer is NOT advanced here anymore — it is evaluated directly in the spawn loop
@@ -942,7 +952,7 @@ export default function Game() {
   // Fetch leaderboard when tab opens
   useEffect(() => {
     if (tab !== "leaders") return;
-    api.get("/leaderboard").then(({ data }) => setLeaderboard(data)).catch(() => {});
+    fetchLeaderboard(50).then((rows) => setLeaderboard(rows)).catch(() => {});
   }, [tab]);
 
   const sellQty = (key, qty) => {
@@ -1400,7 +1410,12 @@ export default function Game() {
             ✦ SKILLS
           </button>
           {/* Watch Ad → +5 gems, 10m cooldown */}
-          <AdGemButton onCredited={() => api.get("/game/state").then(({data}) => setState(ensureFields(data)))} />
+          <AdGemButton onCredited={async () => {
+            try {
+              const data = await fetchUserState(user.uid);
+              if (data) setState(ensureFields(data));
+            } catch (_) {}
+          }} />
         </div>
 
         </div>
