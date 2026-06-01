@@ -30,7 +30,7 @@ api_router = APIRouter(prefix="/api")
 # fetching Google's public RS256 keys (JWKS) and validating signature + aud +
 # iss claims. The `aud` must equal our Firebase project ID and `iss` must be
 # `https://securetoken.google.com/<projectId>`.
-FIREBASE_PROJECT_ID = os.environ.get('FIREBASE_PROJECT_ID', 'minadiction')
+FIREBASE_PROJECT_ID = os.environ['FIREBASE_PROJECT_ID']
 _FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/[email protected]"
 _jwks_client = PyJWKClient(_FIREBASE_JWKS_URL, cache_keys=True, lifespan=3600)
 
@@ -430,7 +430,7 @@ PLAY_PRODUCTS = {
     "gems_magnate":  {"gems": 5000,  "label": "Magnate Pack"},
 }
 
-ANDROID_PACKAGE_NAME = os.environ.get('ANDROID_PACKAGE_NAME', 'com.minadiction.game')
+ANDROID_PACKAGE_NAME = os.environ['ANDROID_PACKAGE_NAME']
 
 class PlayVerifyBody(BaseModel):
     product_id: str
