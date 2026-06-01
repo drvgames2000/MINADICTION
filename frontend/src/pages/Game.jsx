@@ -792,22 +792,33 @@ export default function Game() {
   const onGridPointerMove = useCallback((e) => {
     if (!isDownRef.current) { lastDragPosRef.current = null; return; }
     if (e.cancelable) e.preventDefault();
+    // Fast path: avoid document.elementFromPoint() (O(DOM-depth) per sample —
+    // very slow when the 15×15 grid is full of SVG icons). Instead, compute the
+    // cell index directly from container rect + GRID_SIZE → constant-time.
+    const container = gridContainerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const cellW = rect.width / GRID_SIZE;
+    const cellH = rect.height / GRID_SIZE;
+
     const cur = { x: e.clientX, y: e.clientY };
     const last = lastDragPosRef.current;
     const minedThisBatch = new Set();
     const tryHere = (cx, cy) => {
-      const el = document.elementFromPoint(cx, cy);
-      if (!el) return;
-      const btn = el.closest('button[data-testid^="grid-cell-"]');
-      if (!btn) return;
-      const m = btn.getAttribute("data-testid").match(/grid-cell-(\d+)-(\d+)/);
-      if (!m) return;
-      const idx = parseInt(m[2]) * GRID_SIZE + parseInt(m[1]);
+      // Bounds check (still inside the container)
+      if (cx < rect.left || cx >= rect.right || cy < rect.top || cy >= rect.bottom) return;
+      const col = Math.floor((cx - rect.left) / cellW);
+      const row = Math.floor((cy - rect.top)  / cellH);
+      if (col < 0 || col >= GRID_SIZE || row < 0 || row >= GRID_SIZE) return;
+      const idx = row * GRID_SIZE + col;
       if (minedThisBatch.has(idx)) return;
       if (!gridRef.current[idx]) return;
       minedThisBatch.add(idx);
-      const rect = btn.getBoundingClientRect();
-      applyMine(idx, rect.left + rect.width / 2, rect.top + rect.height / 2, false);
+      // Spark anchor at the center of this cell (no DOM read needed)
+      const sx = rect.left + (col + 0.5) * cellW;
+      const sy = rect.top  + (row + 0.5) * cellH;
+      applyMine(idx, sx, sy, false);
     };
     if (!last) {
       tryHere(cur.x, cur.y);
@@ -815,7 +826,9 @@ export default function Game() {
       const dx = cur.x - last.x;
       const dy = cur.y - last.y;
       const dist = Math.hypot(dx, dy);
-      const step = 4; // ultra-tight sample → no skipped cells even at flick speed
+      // Step half a cell width — guarantees no cell is skipped at flick speed
+      // without oversampling. Faster than the previous 4px step.
+      const step = Math.max(4, Math.min(cellW, cellH) * 0.5);
       const n = Math.max(1, Math.ceil(dist / step));
       for (let i = 1; i <= n; i++) {
         const t = i / n;
